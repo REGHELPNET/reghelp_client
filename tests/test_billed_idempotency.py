@@ -20,7 +20,6 @@ PAID_CREATE_METHODS = (
     "get_integrity_token",
     "get_attestation_token",
     "get_recaptcha_mobile_token",
-    "get_turnstile_token",
 )
 
 
@@ -107,11 +106,6 @@ def test_every_paid_create_method_sends_explicit_key_at_runtime() -> None:
             (
                 client.get_recaptcha_mobile_token,
                 ("tg", AppDevice.IOS, "app-key", "login"),
-                token_payload,
-            ),
-            (
-                client.get_turnstile_token,
-                ("https://example.test", "site-key"),
                 token_payload,
             ),
         )

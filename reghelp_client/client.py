@@ -50,7 +50,6 @@ from .models import (
     RegistrarBindingResponse,
     TaskStatus,
     TokenResponse,
-    TurnstileStatusResponse,
     VoipStatusResponse,
 )
 
@@ -61,7 +60,7 @@ class RegHelpClient:
     """
     Asynchronous client for working with the REGHelp API.
 
-    Supports all services: Push, Email, Integrity, Turnstile, VoIP Push, Recaptcha Mobile.
+    Supports all services: Push, Email, Integrity, VoIP Push, Recaptcha Mobile.
     """
 
     DEFAULT_BASE_URL = "https://api.reghelp.net"
@@ -1101,83 +1100,6 @@ class RegHelpClient:
         )
         return RecaptchaMobileStatusResponse(**data)
 
-    # Turnstile operations
-    async def get_turnstile_token(
-        self,
-        url: str,
-        site_key: str,
-        action: Optional[str] = None,
-        cdata: Optional[str] = None,
-        proxy: Optional[str] = None,
-        actor: Optional[str] = None,
-        scope: Optional[str] = None,
-        ref: Optional[str] = None,
-        webhook: Optional[str] = None,
-        request_id: Optional[str] = None,
-    ) -> TokenResponse:
-        """
-        Solve Cloudflare Turnstile challenge.
-
-        Args:
-            url: Page URL with widget
-            site_key: Turnstile site key
-            action: Expected action (optional)
-            cdata: Custom data (optional)
-            proxy: Proxy in scheme://host:port format (optional)
-            actor: Actor identifier (optional)
-            scope: Scope value (optional)
-            ref: Referral tag (optional)
-            webhook: URL for webhook notifications (optional)
-            request_id: Stable idempotency key for retrying the same paid task intent.
-
-        Returns:
-            Information about created task
-        """
-        params = {
-            "url": url,
-            "siteKey": site_key,
-        }
-
-        if action:
-            params["action"] = action
-        if cdata:
-            params["cdata"] = cdata
-        if proxy:
-            params["proxy"] = proxy
-        if actor:
-            params["actor"] = actor
-        if scope:
-            params["scope"] = scope
-        if ref:
-            params["ref"] = ref
-        if webhook:
-            params["webHook"] = webhook
-
-        data = await self._make_request(
-            "/turnstile/getToken",
-            params,
-            headers=self._idempotency_headers(request_id),
-        )
-        return TokenResponse(**data)
-
-    async def get_turnstile_status(self, task_id: str) -> TurnstileStatusResponse:
-        """
-        Get Turnstile task status.
-
-        Args:
-            task_id: Task ID
-
-        Returns:
-            Task status
-        """
-        data = await self._make_request(
-            "/turnstile/getStatus",
-            {"id": task_id},
-            task_id=task_id,
-            allow_error_status=True,
-        )
-        return TurnstileStatusResponse(**data)
-
     # Utility methods
     async def wait_for_result(
         self,
@@ -1190,7 +1112,6 @@ class RegHelpClient:
         EmailStatusResponse,
         IntegrityStatusResponse,
         RecaptchaMobileStatusResponse,
-        TurnstileStatusResponse,
         VoipStatusResponse,
         AttestationStatusResponse,
     ]:
@@ -1199,7 +1120,7 @@ class RegHelpClient:
 
         Args:
             task_id: Task ID
-            service: Service type ('push', 'email', 'integrity', 'recaptcha', 'turnstile', 'voip')
+            service: Service type ('push', 'email', 'integrity', 'recaptcha', 'voip')
             timeout: Maximum wait time in seconds
             poll_interval: Interval between checks in seconds
 
@@ -1221,7 +1142,6 @@ class RegHelpClient:
             "email": self.get_email_status,
             "integrity": self.get_integrity_status,
             "recaptcha": self.get_recaptcha_mobile_status,
-            "turnstile": self.get_turnstile_status,
             "voip": self.get_voip_status,
             "attestation": self.get_attestation_status,
         }
@@ -1268,7 +1188,6 @@ class RegHelpClient:
                         EmailStatusResponse,
                         IntegrityStatusResponse,
                         RecaptchaMobileStatusResponse,
-                        TurnstileStatusResponse,
                         VoipStatusResponse,
                         AttestationStatusResponse,
                     ],

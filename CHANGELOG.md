@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.10.0] - 2026-12-03
+
+### Removed
+
+- The Cloudflare Turnstile service is closed. Removed `get_turnstile_token`,
+  `get_turnstile_status`, the `TurnstileStatusResponse` and `TurnstileRequest`
+  models, and the `"turnstile"` service name in `wait_for_result` (it now
+  raises `InvalidParameterError`). The API has answered these calls with
+  HTTP 503 since 2025-12 and is dropping the endpoints.
+- The Turnstile README section, the `basic_usage.py` example and the
+  `turnstile` / `cloudflare-turnstile` package keywords.
+
 ## [1.9.0] - 2026-11-22
 
 ### Changed

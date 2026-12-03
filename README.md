@@ -1,10 +1,10 @@
 # REGHelp Python SDK for Push Tokens, CAPTCHA, Play Integrity & Email APIs
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.9.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.10.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
-REGHelp Python Client is an asynchronous Python SDK for the REGHelp Key API. Use it to integrate mobile testing and automation workflows for iOS and Android push tokens, VoIP push, Cloudflare Turnstile, reCAPTCHA Mobile, Google Play Integrity, iCloud Hide My Email, Gmail OAuth, webhooks, and task status polling.
+REGHelp Python Client is an asynchronous Python SDK for the REGHelp Key API. Use it to integrate mobile testing and automation workflows for iOS and Android push tokens, VoIP push, reCAPTCHA Mobile, Google Play Integrity, iCloud Hide My Email, Gmail OAuth, webhooks, and task status polling.
 
 ```bash
 pip install reghelp-client
@@ -15,7 +15,7 @@ pip install reghelp-client
 | API area | Supported workflows |
 | --- | --- |
 | Push Token API | APNS, FCM, Telegram iOS/Android push tokens, VoIP push tokens |
-| CAPTCHA API | Cloudflare Turnstile, reCAPTCHA Mobile, challenge status polling |
+| CAPTCHA API | reCAPTCHA Mobile, challenge status polling |
 | Device Attestation | Google Play Integrity tokens for Android testing flows |
 | Provider Registrar API | Client-owned sessions, Android profile binding, bound Integrity and Key Attestation |
 | Email API | iCloud Hide My Email, Gmail OAuth, email verification code polling |
@@ -23,7 +23,7 @@ pip install reghelp-client
 
 Built for QA engineers, mobile automation teams, and backend developers who need a typed `async`/`await` Python client for REGHelp services.
 
-Русская версия ниже: асинхронный Python SDK для REGHelp Key API, push-токенов, Turnstile, reCAPTCHA Mobile, Play Integrity, iCloud HME, Gmail OAuth и webhook-интеграций.
+Русская версия ниже: асинхронный Python SDK для REGHelp Key API, push-токенов, reCAPTCHA Mobile, Play Integrity, iCloud HME, Gmail OAuth и webhook-интеграций.
 
 ---
 
@@ -44,7 +44,7 @@ Built for QA engineers, mobile automation teams, and backend developers who need
 
 ## 🇬🇧 English
 
-Modern asynchronous Python library for interacting with the REGHelp Key API. It supports all services: Push tokens, Email, Integrity, Turnstile, VoIP Push and Recaptcha Mobile.
+Modern asynchronous Python library for interacting with the REGHelp Key API. It supports all services: Push tokens, Email, Integrity, VoIP Push and Recaptcha Mobile.
 
 ### 🚀 Features
 
@@ -116,10 +116,23 @@ method after losing the response, it must retain and pass the original
 `request_id`. Reusing one key with different parameters is rejected.
 
 This contract applies to `get_push_token`, `get_voip_token`, `get_email`,
-`get_integrity_token`, `get_attestation_token`,
-`get_recaptcha_mobile_token`, and `get_turnstile_token`.
+`get_integrity_token`, `get_attestation_token`, and
+`get_recaptcha_mobile_token`.
 
-### 🆕 What's new in 1.9.0
+### 🆕 What's new in 1.10.0
+
+The Cloudflare Turnstile service is closed, and its SDK surface is removed:
+`get_turnstile_token`, `get_turnstile_status`, the `TurnstileStatusResponse`
+and `TurnstileRequest` models, and the `"turnstile"` service name in
+`wait_for_result`. The API has answered these calls with HTTP 503 since
+2025-12, so working code is not affected. Code that still references the
+removed names fails with `AttributeError` or `ImportError` after the upgrade;
+`wait_for_result(..., "turnstile")` raises `InvalidParameterError`. Delete
+those calls.
+
+Upgrade with `python -m pip install --upgrade reghelp-client==1.10.0`.
+
+### What was new in 1.9.0
 
 Status polling now survives a temporary HTTP 503. The API answers 503 with a
 `Retry-After` header when it cannot read the task store for a few seconds (for
@@ -296,7 +309,7 @@ if __name__ == "__main__":
 
 # RU Русская версия
 
-Современная асинхронная Python библиотека для работы с REGHelp Key API. Поддерживает все сервисы: Push tokens, Email, Integrity, Turnstile, VoIP Push, Recaptcha Mobile.
+Современная асинхронная Python библиотека для работы с REGHelp Key API. Поддерживает все сервисы: Push tokens, Email, Integrity, VoIP Push, Recaptcha Mobile.
 
 ## 🚀 Возможности
 
@@ -342,10 +355,23 @@ except NetworkError:
 Один ключ с другими параметрами будет отклонён.
 
 Контракт действует для `get_push_token`, `get_voip_token`, `get_email`,
-`get_integrity_token`, `get_attestation_token`,
-`get_recaptcha_mobile_token` и `get_turnstile_token`.
+`get_integrity_token`, `get_attestation_token` и
+`get_recaptcha_mobile_token`.
 
-### 🆕 Что нового в 1.9.0
+### 🆕 Что нового в 1.10.0
+
+Сервис Cloudflare Turnstile закрыт, его методы удалены из SDK:
+`get_turnstile_token`, `get_turnstile_status`, модели
+`TurnstileStatusResponse` и `TurnstileRequest`, имя сервиса `"turnstile"` в
+`wait_for_result`. API отвечал на эти вызовы HTTP 503 с декабря 2025 года,
+поэтому работающий код обновление не затронет. Код, который всё ещё
+обращается к удалённым именам, после обновления упадёт с `AttributeError` или
+`ImportError`; `wait_for_result(..., "turnstile")` бросит
+`InvalidParameterError`. Уберите эти вызовы.
+
+Обновление: `python -m pip install --upgrade reghelp-client==1.10.0`.
+
+### Что было нового в 1.9.0
 
 Опрос статуса переживает временный HTTP 503. API отвечает 503 с заголовком
 `Retry-After`, когда несколько секунд не может прочитать хранилище задач
@@ -646,24 +672,6 @@ result = await client.wait_for_result(recaptcha_task.id, "recaptcha")
 print(f"Recaptcha токен: {result.token}")
 ```
 
-### 🔐 Turnstile
-
-```python
-# Решить Cloudflare Turnstile
-turnstile_task = await client.get_turnstile_token(
-    url="https://example.com/page",
-    site_key="0x4AAAA...",
-    action="login",  # опционально
-    actor="test_bot",  # опционально
-    scope="cf-turnstile",  # опционально
-    proxy="http://proxy.example.com:8080"  # опционально
-)
-
-# Ждать результат
-result = await client.wait_for_result(turnstile_task.id, "turnstile")
-print(f"Turnstile токен: {result.token}")
-```
-
 ### 📞 VoIP Push
 
 ```python
@@ -684,7 +692,7 @@ print(f"VoIP токен: {result.token}")
 # Автоматически ждать выполнения задачи
 result = await client.wait_for_result(
     task_id="task_id",
-    service="push",  # push, email, integrity, recaptcha, turnstile, voip
+    service="push",  # push, email, integrity, recaptcha, voip
     timeout=180.0,   # максимальное время ожидания
     poll_interval=2.0  # интервал между проверками
 )

@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from reghelp_client import (
+    AppDevice,
     ExternalServiceError,
     MaintenanceModeError,
     RegHelpClient,
@@ -73,7 +74,7 @@ async def test_get_status_retries_non_json_503_from_proxy() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         async with _client(http, max_retries=1) as client:
-            status = await client.get_turnstile_status("t1")
+            status = await client.get_recaptcha_mobile_status("t1")
     assert calls == 2
     assert status.status == TaskStatus.PENDING
 
@@ -103,14 +104,17 @@ async def test_paid_request_is_not_retried_on_503() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        assert request.url.path == "/turnstile/getToken"
+        assert request.url.path == "/RecaptchaMobile/getToken"
         return _unavailable("0")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         async with _client(http, max_retries=3) as client:
             with pytest.raises(ExternalServiceError) as info:
-                await client.get_turnstile_token(
-                    url="https://example.com", site_key="0x4AAAAAAA"
+                await client.get_recaptcha_mobile_token(
+                    app_name="org.telegram.messenger",
+                    app_device=AppDevice.ANDROID,
+                    app_key="6Lc-recaptcha-site-key",
+                    app_action="login",
                 )
     assert calls == 1
     assert not isinstance(info.value, ServiceUnavailableError)

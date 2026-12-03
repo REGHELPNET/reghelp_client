@@ -112,33 +112,6 @@ async def get_temporary_email(client: RegHelpClient) -> Optional[str]:
         return None
 
 
-async def demonstrate_turnstile(client: RegHelpClient) -> Optional[str]:
-    """Demonstrate Turnstile challenge solving."""
-    try:
-        logger.info("🔐 Solving Cloudflare Turnstile...")
-
-        task = await client.get_turnstile_token(
-            url="https://demo.example.com",
-            site_key="0x4AAAA-demo-site-key",
-            action="demo",
-            actor="demo_bot",
-            scope="cf-turnstile",
-        )
-
-        logger.info(f"✅ Turnstile task created: {task.id}")
-
-        # Wait for result
-        result = await client.wait_for_result(task_id=task.id, service="turnstile", timeout=120.0)
-
-        if result.token:
-            logger.info(f"🎉 Turnstile token: {result.token[:50]}...")
-            return result.token
-
-    except Exception as e:
-        logger.error(f"❌ Turnstile error: {e}")
-        return None
-
-
 async def demonstrate_error_handling(client: RegHelpClient) -> None:
     """Demonstrate various error handling."""
     logger.info("🚨 Demonstrating error handling...")
@@ -219,7 +192,6 @@ async def main() -> None:
         if balance.balance > 1:
             await get_telegram_push_token(client)
             await get_temporary_email(client)
-            await demonstrate_turnstile(client)
             await parallel_tasks_example(client)
         else:
             logger.warning("⚠️ Insufficient funds to demonstrate paid functions")

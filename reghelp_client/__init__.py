@@ -2,7 +2,7 @@
 REGHelp Python Client Library
 
 Modern asynchronous library for interacting with the REGHelp Key API.
-Supports all services: Push, Email, Integrity, Turnstile, VoIP Push,
+Supports all services: Push, Email, Integrity, VoIP Push,
 Recaptcha Mobile and Android Key Attestation.
 """
 
@@ -40,11 +40,10 @@ from .models import (
     RegistrarBindingResponse,
     TaskStatus,
     TokenResponse,
-    TurnstileStatusResponse,
     VoipStatusResponse,
 )
 
-__version__ = "1.9.0"
+__version__ = "1.10.0"
 __all__ = [
     "RegHelpClient",
     "BalanceResponse",
@@ -62,7 +61,6 @@ __all__ = [
     "PushStatusResponse",
     "EmailStatusResponse",
     "EmailStockResponse",
-    "TurnstileStatusResponse",
     "RecaptchaMobileStatusResponse",
     "IntegrityStatusResponse",
     "VoipStatusResponse",

@@ -231,12 +231,6 @@ class RecaptchaMobileStatusResponse(BaseStatusResponse):
     token: Optional[str] = Field(None, description="Recaptcha token")
 
 
-class TurnstileStatusResponse(BaseStatusResponse):
-    """Status of Turnstile task."""
-
-    token: Optional[str] = Field(None, description="Turnstile token")
-
-
 class VoipStatusResponse(BaseStatusResponse):
     """Status of VoIP push task."""
 
@@ -350,20 +344,6 @@ class RecaptchaMobileRequest(BaseModel):
     app_key: str = Field(..., description="reCAPTCHA key")
     app_action: str = Field(..., description="Action (e.g., login)")
     proxy: Optional[ProxyConfig] = Field(None, description="Proxy configuration")
-    ref: Optional[str] = Field(None, description="Referral code")
-    webhook: Optional[HttpUrl] = Field(None, description="Webhook URL")
-
-
-class TurnstileRequest(BaseModel):
-    """Turnstile token request parameters."""
-
-    url: HttpUrl = Field(..., description="Page URL with widget")
-    site_key: str = Field(..., description="Turnstile site key")
-    action: Optional[str] = Field(None, description="Expected action")
-    cdata: Optional[str] = Field(None, description="Custom data")
-    proxy: Optional[str] = Field(None, description="Proxy in scheme://host:port format")
-    actor: Optional[str] = Field(None, description="Actor")
-    scope: Optional[str] = Field(None, description="Scope")
     ref: Optional[str] = Field(None, description="Referral code")
     webhook: Optional[HttpUrl] = Field(None, description="Webhook URL")
 
