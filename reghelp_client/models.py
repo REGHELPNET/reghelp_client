@@ -163,7 +163,15 @@ class BoundAttestationStatusResponse(BaseModel):
     authorization: Optional[str] = Field(None, description="Base64 DER certificate chain")
     sign: Optional[str] = Field(None, description="Optional ECDSA signature")
     leafPrivateKeyB64: Optional[str] = Field(None, description="Base64 PKCS#8 leaf key")
-    keyboxDeviceId: Optional[str] = Field(None, description="Serving keybox device ID")
+    keyboxDeviceId: Optional[str] = Field(
+        None,
+        description=(
+            "Opaque 'kb_<hex>' token for the keybox serving this session. Stable "
+            "while the session keeps its keybox, different after a rebind, and "
+            "unrelated to the token another session gets for the same keybox. "
+            "Empty means no keybox is bound."
+        ),
+    )
     registrarSessionId: Optional[str] = Field(None, description="Client registrar session ID")
     profile_id: Optional[str] = Field(None, description="Bound Android profile ID")
     device_profile: Dict[str, Any] = Field(
