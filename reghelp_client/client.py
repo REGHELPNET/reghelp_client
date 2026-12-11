@@ -1020,9 +1020,10 @@ class RegHelpClient:
         """Fetch attestation task status.
 
         When ``status == TaskStatus.DONE`` the response includes
-        ``authorization`` (base64 DER cert chain), ``leafPrivateKeyB64``,
-        ``keyboxDeviceId`` and — if the original request carried ``enc`` —
-        the ECDSA ``sign``.
+        ``authorization`` (base64 DER cert chain), ``leafPrivateKeyB64``
+        and — if the original request carried ``enc`` — the ECDSA ``sign``.
+        ``keyboxDeviceId`` stays None here; only the registrar flow reports
+        the keybox bound to a session.
         """
         data = await self._make_request(
             "/attestation/getStatus",

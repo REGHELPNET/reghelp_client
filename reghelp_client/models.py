@@ -257,7 +257,11 @@ class AttestationStatusResponse(BaseStatusResponse):
         None, description="Base64-encoded leaf private key (PKCS#8)."
     )
     keyboxDeviceId: Optional[str] = Field(
-        None, description="Identifier of the keybox that served this request (debug field)."
+        None,
+        description=(
+            "Always None: the server stopped disclosing which keybox served a "
+            "plain attestation task. Kept so existing callers keep importing."
+        ),
     )
 
 
