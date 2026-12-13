@@ -207,7 +207,12 @@ class ReceivedPush(BaseModel):
     messageId: str = Field(..., description="APNs notification id (hex)")
     payload: Dict[str, Any] = Field(
         default_factory=dict,
-        description='Body as APNs delivered it; {"raw": "<base64>"} when it is not a JSON object',
+        description=(
+            "Body as the transport delivered it. Registered with a secret (mandatory "
+            "for FCM and VoIP), Telegram encrypts it and only that key reads it; "
+            'without one the alert is in the clear. {"raw": "<base64>"} when the body '
+            "is not a JSON object"
+        ),
     )
 
 
