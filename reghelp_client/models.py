@@ -203,15 +203,19 @@ class ReceivedPush(BaseModel):
     """One notification the worker received on an issued APNs token."""
 
     receivedAt: datetime = Field(..., description="Arrival time, UTC")
-    pushType: Optional[int] = Field(None, description="APNs notification type, 8 for a message")
-    messageId: str = Field(..., description="APNs notification id (hex)")
+    pushType: Optional[int] = Field(
+        None, description="APNs notification type, 8 for a message; absent on FCM"
+    )
+    messageId: str = Field(
+        ..., description="Notification id: hex on APNs, the transport's own id on FCM"
+    )
     payload: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
             "Body as the transport delivered it. Registered with a secret (mandatory "
             "for FCM and VoIP), the ciphertext arrives in a 'p' field and only that "
             "key reads it; without one the alert is in the clear. "
-            '{"raw": "<base64>"} when the body is not a JSON object
+            '{"raw": "<base64>"} when the body is not a JSON object'
         ),
     )
 
