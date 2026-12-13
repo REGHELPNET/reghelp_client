@@ -209,9 +209,9 @@ class ReceivedPush(BaseModel):
         default_factory=dict,
         description=(
             "Body as the transport delivered it. Registered with a secret (mandatory "
-            "for FCM and VoIP), Telegram encrypts it and only that key reads it; "
-            'without one the alert is in the clear. {"raw": "<base64>"} when the body '
-            "is not a JSON object"
+            "for FCM and VoIP), the ciphertext arrives in a 'p' field and only that "
+            "key reads it; without one the alert is in the clear. "
+            '{"raw": "<base64>"} when the body is not a JSON object
         ),
     )
 
