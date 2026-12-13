@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.11.0] - 2026-12-13
+
+### Added
+
+- `get_pushes(task_id)` reads the notifications received on an issued push
+  token from `GET /push/getPushes`, and `wait_for_push(task_id)` polls it until
+  a notification arrives or reception ends. Both are free: the paid result of a
+  push task is the token, and these calls never change the task, charge or
+  refund -- unlike `get_push_status`, which may still run a stale-timeout
+  refund.
+- Models `PushListResponse` and `ReceivedPush`, with `listened`, `finished` and
+  `dropped` for the three questions a caller actually has: was anything
+  listening, can anything still arrive, and how many bodies were pushed out
+  past the stored limit.
+
+### Changed
+
+- A 503 on `/push/getPushes` is now repeated like one on a `getStatus` read:
+  both are GET reads that write nothing, so a failed read is not a lost
+  request. Before this, a 503 there surfaced at once as `ExternalServiceError`
+  and ended a wait.
+- `PushStatusResponse` is unchanged: notifications never appear on
+  `/push/getStatus`.
+
+### Notes
+
+- Reception works on iOS (APNs) and is being rolled out on Android (FCM). A
+  window does not open for every task even within one platform, so
+  `pushesUntil` can be absent -- that is a normal answer, and `listened` is the
+  field to check before waiting on a verification code.
+
 ## [1.10.0] - 2026-12-03
 
 ### Removed

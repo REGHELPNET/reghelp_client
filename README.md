@@ -1,7 +1,7 @@
 # REGHelp Python SDK for Push Tokens, CAPTCHA, Play Integrity & Email APIs
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.10.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.11.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 REGHelp Python Client is an asynchronous Python SDK for the REGHelp Key API. Use it to integrate mobile testing and automation workflows for iOS and Android push tokens, VoIP push, reCAPTCHA Mobile, Google Play Integrity, iCloud Hide My Email, Gmail OAuth, webhooks, and task status polling.
@@ -118,6 +118,40 @@ method after losing the response, it must retain and pass the original
 This contract applies to `get_push_token`, `get_voip_token`, `get_email`,
 `get_integrity_token`, `get_attestation_token`, and
 `get_recaptcha_mobile_token`.
+
+### 🆕 What's new in 1.11.0
+
+Read the notifications that arrived on an issued push token with
+`get_pushes()` and `wait_for_push()`. After a token is issued the worker keeps
+its APNs or FCM session open for a while and stores whatever arrives on it -- a
+Telegram verification code, for instance. It is free: the token is the paid
+result, and reading the bodies never changes the task, charges or refunds.
+
+```python
+received = await client.wait_for_push(task.id, timeout=90)
+
+if not received.listened:
+    print("nothing listened on this task: no window")
+elif received.pushes:
+    first = received.pushes[0]
+    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
+else:
+    print(f"reception ended: {received.pushesClosed}")
+```
+
+`wait_for_push` returns as soon as there is something to read, or as soon as
+nothing more can arrive: reception closed (`pushesClosed`), or there was no
+window at all (`pushesUntil` absent, `listened` false). Reception works on iOS
+(APNs) and is being rolled out on Android (FCM); a window does not open for
+every task even within one platform, so check `listened` before waiting on a
+code. `PushListResponse` also carries `pushesCount`, everything that arrived,
+while `pushes` holds the last few bodies -- `dropped` says how many were pushed
+out.
+
+A 503 on `/push/getPushes` is now repeated like a `getStatus` read: both are
+GET reads that write nothing.
+
+Upgrade with `python -m pip install --upgrade reghelp-client==1.11.0`.
 
 ### 🆕 What's new in 1.10.0
 
@@ -358,6 +392,39 @@ except NetworkError:
 `get_integrity_token`, `get_attestation_token` и
 `get_recaptcha_mobile_token`.
 
+### 🆕 Что нового в 1.11.0
+
+Уведомления, принятые на выданный push-токен, читаются методами `get_pushes()`
+и `wait_for_push()`. После выдачи токена воркер какое-то время держит его
+сессию с APNs или FCM и сохраняет всё, что на токен приходит, — например код
+подтверждения Telegram. Бесплатно: оплачен сам токен, а чтение тел не меняет
+статус задачи, не списывает и не возвращает деньги.
+
+```python
+received = await client.wait_for_push(task.id, timeout=90)
+
+if not received.listened:
+    print("приёма по этой задаче не было: окна нет")
+elif received.pushes:
+    first = received.pushes[0]
+    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
+else:
+    print(f"приём закончился: {received.pushesClosed}")
+```
+
+`wait_for_push` возвращает управление сразу, как только читать есть что либо
+ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
+(`pushesUntil` отсутствует, `listened` ложно). Приём работает на iOS (APNs), на
+Android (FCM) разворачивается; окно открывается не на каждой задаче и внутри
+одной платформы, поэтому проверяйте `listened`, прежде чем ждать код. В
+`PushListResponse` есть и `pushesCount` — сколько уведомлений пришло всего,
+тогда как `pushes` держит последние тела; `dropped` говорит, сколько вытеснено.
+
+HTTP 503 на `/push/getPushes` теперь повторяется так же, как на `getStatus`:
+оба — GET-чтения, которые ничего не пишут.
+
+Обновление: `python -m pip install --upgrade reghelp-client==1.11.0`.
+
 ### 🆕 Что нового в 1.10.0
 
 Сервис Cloudflare Turnstile закрыт, его методы удалены из SDK:
@@ -564,6 +631,37 @@ if status.status == "done":
 | Android | `tg_web` | `org.telegram.messenger.web` |
 | Android | `tg_x` | `org.thunderdog.challegram` |
 | iOS | `tgiOS` | `ph.telegra.Telegraph` |
+
+#### Принятые на токен уведомления
+
+После выдачи токена воркер какое-то время держит его сессию с APNs или FCM и
+сохраняет всё, что на токен приходит, — например код подтверждения Telegram.
+Читается отдельным адресом и ничего не стоит: оплачен сам токен.
+
+```python
+# Дождаться первого уведомления или конца приёма
+received = await client.wait_for_push(task.id, timeout=90)
+
+if not received.listened:
+    print("приёма по этой задаче не было: окна нет")
+elif received.pushes:
+    first = received.pushes[0]
+    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
+    if received.dropped:
+        print(f"ещё {received.dropped} тел вытеснено, всего {received.pushesCount}")
+else:
+    print(f"приём закончился: {received.pushesClosed}")
+
+# Или один снимок без ожидания
+snapshot = await client.get_pushes(task.id)
+```
+
+`wait_for_push` возвращает управление сразу, как только читать есть что либо
+ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
+(`pushesUntil` отсутствует, `listened` ложно). Приём работает на iOS (APNs), на
+Android (FCM) разворачивается; окно открывается не на каждой задаче и внутри
+одной платформы, поэтому проверяйте `listened`, прежде чем ждать код. Чтение не
+меняет статус задачи, не списывает и не возвращает деньги.
 
 #### Отметка неуспешного токена
 

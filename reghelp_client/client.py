@@ -44,6 +44,7 @@ from .models import (
     IntegrityStatusResponse,
     IntegrityTokenType,
     ProxyConfig,
+    PushListResponse,
     PushStatusResponse,
     PushStatusType,
     RecaptchaMobileStatusResponse,
@@ -224,9 +225,17 @@ class RegHelpClient:
             return RegHelpError(f"Unknown error: {error_id}", status_code=status_code)
 
     @staticmethod
-    def _is_status_poll(endpoint: str, method: str) -> bool:
-        """True for read-only ``.../getStatus`` requests, which are safe to repeat."""
-        return method.upper() == "GET" and endpoint.rstrip("/").endswith("/getStatus")
+    def _is_read_only_poll(endpoint: str, method: str) -> bool:
+        """True for the GET reads a client polls, which are safe to repeat.
+
+        ``.../getStatus`` and ``/push/getPushes``: neither creates a task, moves
+        money nor writes anything, so a 503 on them is a failed read rather than
+        a lost request, and repeating it cannot cost the caller twice.
+        """
+        if method.upper() != "GET":
+            return False
+        path = endpoint.rstrip("/")
+        return path.endswith("/getStatus") or path.endswith("/getPushes")
 
     @classmethod
     def _retry_after_seconds(cls, response: httpx.Response) -> Optional[float]:
@@ -330,7 +339,7 @@ class RegHelpClient:
             elif response.status_code == 401:
                 raise UnauthorizedError()
 
-            elif response.status_code == 503 and self._is_status_poll(endpoint, method):
+            elif response.status_code == 503 and self._is_read_only_poll(endpoint, method):
                 error_id = ""
                 try:
                     error_data = response.json()
@@ -672,6 +681,96 @@ class RegHelpClient:
             allow_error_status=True,
         )
         return PushStatusResponse(**data)
+
+    async def get_pushes(self, task_id: str) -> PushListResponse:
+        """
+        Get the notifications received on an issued push token.
+
+        A separate endpoint from ``get_push_status`` on purpose: the paid result
+        is the token, so this call never changes the task, charges or refunds,
+        and it may be polled faster than the status.
+
+        ``pushesUntil`` absent means the task was not listened on at all, and no
+        notification can ever appear for it: reception works on iOS (APNs) and is
+        being rolled out on Android (FCM), and even within one platform a task can
+        land on a node without it, which is a normal answer rather than an error.
+        ``pushesClosed`` set means reception has stopped and polling can end.
+
+        Args:
+            task_id: Task ID of /push/getToken or /pushVoip/getToken
+
+        Returns:
+            Notifications stored for the task
+        """
+        data = await self._make_request(
+            "/push/getPushes",
+            {"id": task_id},
+            task_id=task_id,
+            allow_error_status=True,
+        )
+        return PushListResponse(**data)
+
+    async def wait_for_push(
+        self,
+        task_id: str,
+        timeout: float = 90.0,
+        poll_interval: float = 2.0,
+    ) -> PushListResponse:
+        """
+        Poll ``get_pushes`` until a notification arrives or reception ends.
+
+        Returns as soon as there is something to read, so a caller waiting for a
+        verification code gets it without waiting out the whole window. Returns
+        just as readily when nothing can arrive any more -- reception closed, or
+        the task was never listened on -- instead of polling to the deadline for
+        an answer that cannot change.
+
+        A temporary HTTP 503 does not end the wait: polling continues until
+        ``timeout``, as in ``wait_for_result``.
+
+        Args:
+            task_id: Task ID of /push/getToken or /pushVoip/getToken
+            timeout: Maximum wait time in seconds
+            poll_interval: Interval between checks in seconds
+
+        Returns:
+            The last answer read, whether or not it carries notifications
+
+        Raises:
+            RegHelpTimeoutError: If the window is still open and empty at timeout
+        """
+        start_time = asyncio.get_event_loop().time()
+        last_unavailable: Optional[ServiceUnavailableError] = None
+
+        while True:
+            elapsed = asyncio.get_event_loop().time() - start_time
+            if elapsed > timeout:
+                raise RegHelpTimeoutError(timeout) from last_unavailable
+
+            remaining = timeout - elapsed
+            try:
+                received = await asyncio.wait_for(
+                    self.get_pushes(task_id), timeout=max(remaining, 0.001)
+                )
+            except asyncio.TimeoutError:
+                raise RegHelpTimeoutError(timeout) from last_unavailable
+            except ServiceUnavailableError as e:
+                last_unavailable = e
+                pause = max(poll_interval, e.retry_after or 0.0)
+                remaining = timeout - (asyncio.get_event_loop().time() - start_time)
+                if remaining <= 0:
+                    raise RegHelpTimeoutError(timeout) from e
+                await asyncio.sleep(min(pause, remaining))
+                continue
+
+            # Something to read, or nothing more can come: either way, done.
+            if received.pushes or received.finished or not received.listened:
+                return received
+
+            remaining = timeout - (asyncio.get_event_loop().time() - start_time)
+            if remaining <= 0:
+                raise RegHelpTimeoutError(timeout) from last_unavailable
+            await asyncio.sleep(min(poll_interval, remaining))
 
     async def set_push_status(
         self,

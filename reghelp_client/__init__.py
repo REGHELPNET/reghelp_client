@@ -35,15 +35,17 @@ from .models import (
     IntegrityTokenType,
     ProxyConfig,
     ProxyType,
+    PushListResponse,
     PushStatusResponse,
     RecaptchaMobileStatusResponse,
+    ReceivedPush,
     RegistrarBindingResponse,
     TaskStatus,
     TokenResponse,
     VoipStatusResponse,
 )
 
-__version__ = "1.10.0"
+__version__ = "1.11.0"
 __all__ = [
     "RegHelpClient",
     "BalanceResponse",
@@ -58,7 +60,9 @@ __all__ = [
     "ProxyConfig",
     "EmailGetResponse",
     "EmailType",
+    "PushListResponse",
     "PushStatusResponse",
+    "ReceivedPush",
     "EmailStatusResponse",
     "EmailStockResponse",
     "RecaptchaMobileStatusResponse",

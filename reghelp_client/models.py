@@ -6,7 +6,7 @@ Contains Pydantic models for typing API requests and responses.
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, HttpUrl
 from typing_extensions import Literal
@@ -197,6 +197,62 @@ class PushStatusResponse(BaseStatusResponse):
     """Status of push token task."""
 
     token: Optional[str] = Field(None, description="Push token")
+
+
+class ReceivedPush(BaseModel):
+    """One notification the worker received on an issued APNs token."""
+
+    receivedAt: datetime = Field(..., description="Arrival time, UTC")
+    pushType: Optional[int] = Field(None, description="APNs notification type, 8 for a message")
+    messageId: str = Field(..., description="APNs notification id (hex)")
+    payload: Dict[str, Any] = Field(
+        default_factory=dict,
+        description='Body as APNs delivered it; {"raw": "<base64>"} when it is not a JSON object',
+    )
+
+
+class PushListResponse(BaseModel):
+    """Notifications received on the token of one push task.
+
+    Separate from :class:`PushStatusResponse` on purpose: the paid result is the
+    token, and reading this never changes the task, charges or refunds. ``status``
+    is a plain string rather than :class:`TaskStatus` so an unexpected value from
+    the API cannot turn a readable answer into a validation error; it still
+    compares equal to the enum, as ``TaskStatus`` is a ``str`` enum.
+    """
+
+    id: str = Field(..., description="Task ID")
+    status: str = Field(..., description="Stored task status")
+    pushes: List[ReceivedPush] = Field(
+        default_factory=list, description="Up to 8 most recent notifications, in arrival order"
+    )
+    pushesUntil: Optional[datetime] = Field(
+        None,
+        description=(
+            "End of the reception window, UTC; absent when the task was not listened on "
+            "-- reception works on iOS (APNs) and is being rolled out on Android (FCM), "
+            "and even within one platform a task can land on a node without it"
+        ),
+    )
+    pushesClosed: Optional[str] = Field(
+        None, description="Why reception stopped: window, limit, transport, protocol, ..."
+    )
+    pushesCount: int = Field(0, description="How many arrived in total, dropped bodies included")
+
+    @property
+    def listened(self) -> bool:
+        """Whether the worker listened on this token at all."""
+        return self.pushesUntil is not None
+
+    @property
+    def finished(self) -> bool:
+        """Whether nothing more can arrive, so polling can stop."""
+        return self.pushesClosed is not None
+
+    @property
+    def dropped(self) -> int:
+        """Bodies that arrived but are no longer stored."""
+        return max(self.pushesCount - len(self.pushes), 0)
 
 
 class EmailStockResponse(BaseResponse):
