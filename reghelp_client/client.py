@@ -696,6 +696,16 @@ class RegHelpClient:
         land on a node without it, which is a normal answer rather than an error.
         ``pushesClosed`` set means reception has stopped and polling can end.
 
+        Whether a body is readable is decided by your device registration, not by
+        the platform: ``account.registerDevice`` takes a ``secret``, and without
+        one -- which plain APNs (``token_type=1``) allows -- Telegram sends the
+        alert in the clear with the code in ``aps.alert``. With a 256-byte key,
+        mandatory for FCM (``token_type=2``) and VoIP (``token_type=9``) and
+        always present in the official clients, Telegram encrypts the body: the
+        ciphertext arrives in a ``p`` field, next to whatever the transport adds
+        of its own (``google.c.sender.id`` on FCM). We never see that key and
+        cannot decrypt for you.
+
         Args:
             task_id: Task ID of /push/getToken or /pushVoip/getToken
 
@@ -727,6 +737,10 @@ class RegHelpClient:
 
         A temporary HTTP 503 does not end the wait: polling continues until
         ``timeout``, as in ``wait_for_result``.
+
+        What arrives is the body as the transport delivered it: readable only if
+        the token was registered without a ``secret``; otherwise the ciphertext
+        sits in ``payload['p']`` and is yours to decrypt. See ``get_pushes``.
 
         Args:
             task_id: Task ID of /push/getToken or /pushVoip/getToken

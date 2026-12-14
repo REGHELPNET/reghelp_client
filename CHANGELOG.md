@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.11.2] - 2026-12-14
+
+### Documentation
+
+- The docstrings say it too, not only the README: `get_pushes` and
+  `wait_for_push` now state that a registered 256-byte secret makes Telegram
+  encrypt the body, and that the ciphertext arrives in `payload["p"]`. Reading
+  the method in an editor no longer promises a readable code.
+
+No code changed in this release.
+
 ## [1.11.1] - 2026-12-14
 
 ### Documentation
