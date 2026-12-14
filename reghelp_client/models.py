@@ -239,8 +239,8 @@ class PushListResponse(BaseModel):
         None,
         description=(
             "End of the reception window, UTC; absent when the task was not listened on "
-            "-- reception works on iOS (APNs) and is being rolled out on Android (FCM), "
-            "and even within one platform a task can land on a node without it"
+            "-- reception works on iOS (APNs) and on Android (FCM), and even within one "
+            "platform a task can land on a node without it"
         ),
     )
     pushesClosed: Optional[str] = Field(

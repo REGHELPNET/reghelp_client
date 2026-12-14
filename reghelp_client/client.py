@@ -691,9 +691,9 @@ class RegHelpClient:
         and it may be polled faster than the status.
 
         ``pushesUntil`` absent means the task was not listened on at all, and no
-        notification can ever appear for it: reception works on iOS (APNs) and is
-        being rolled out on Android (FCM), and even within one platform a task can
-        land on a node without it, which is a normal answer rather than an error.
+        notification can ever appear for it: reception works on iOS (APNs) and on
+        Android (FCM), and even within one platform a task can land on a node
+        without it, which is a normal answer rather than an error.
         ``pushesClosed`` set means reception has stopped and polling can end.
 
         Whether a body is readable is decided by your device registration, not by

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.3] - 2026-12-14
+
+### Documentation
+
+- Reception works on Android (FCM) as well as iOS (APNs); every place that said
+  it was being rolled out now says it works.
+- On Android the registration key is mandatory, so an encrypted body is the
+  normal case there; `pushType` is empty on FCM and `messageId` is hex only on
+  APNs.
+
+No code changed in this release.
+
 ## [1.11.2] - 2026-12-14
 
 ### Documentation

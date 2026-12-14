@@ -1,7 +1,7 @@
 # REGHelp Python SDK for Push Tokens, CAPTCHA, Play Integrity & Email APIs
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.11.2-green.svg)
+![Version](https://img.shields.io/badge/version-1.11.3-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 REGHelp Python Client is an asynchronous Python SDK for the REGHelp Key API. Use it to integrate mobile testing and automation workflows for iOS and Android push tokens, VoIP push, reCAPTCHA Mobile, Google Play Integrity, iCloud Hide My Email, Gmail OAuth, webhooks, and task status polling.
@@ -119,6 +119,26 @@ This contract applies to `get_push_token`, `get_voip_token`, `get_email`,
 `get_integrity_token`, `get_attestation_token`, and
 `get_recaptcha_mobile_token`.
 
+### 🆕 What's new in 1.11.3
+
+Reception works on Android too: a Telegram notification sent to an issued FCM
+token comes back from `get_pushes()` exactly as it does on iOS. Two things
+differ, and the docs now say so throughout.
+
+A body is readable only when the token was registered without a secret.
+`account.registerDevice` takes one, and with a 256-byte key -- mandatory for
+FCM (`token_type=2`) and VoIP (`token_type=9`), and always present in the
+official clients -- Telegram encrypts the body: the ciphertext arrives in
+`payload["p"]`, next to whatever the transport adds of its own
+(`google.c.sender.id` on FCM). We never see that key and cannot decrypt for
+you, so on Android expect ciphertext unless you registered the token yourself
+without a secret.
+
+`pushType` is an APNs field: it is empty on Android, where FCM carries no such
+thing, and `messageId` is hex only on APNs.
+
+Upgrade with `python -m pip install --upgrade reghelp-client==1.11.3`.
+
 ### 🆕 What's new in 1.11.0
 
 Read the notifications that arrived on an issued push token with
@@ -141,8 +161,8 @@ else:
 
 `wait_for_push` returns as soon as there is something to read, or as soon as
 nothing more can arrive: reception closed (`pushesClosed`), or there was no
-window at all (`pushesUntil` absent, `listened` false). Reception works on iOS
-(APNs) and is being rolled out on Android (FCM); a window does not open for
+window at all (`pushesUntil` absent, `listened` false). Reception works on both
+platforms -- iOS over APNs and Android over FCM; a window does not open for
 every task even within one platform, so check `listened` before waiting on a
 code. `PushListResponse` also carries `pushesCount`, everything that arrived,
 while `pushes` holds the last few bodies -- `dropped` says how many were pushed
@@ -392,6 +412,26 @@ except NetworkError:
 `get_integrity_token`, `get_attestation_token` и
 `get_recaptcha_mobile_token`.
 
+### 🆕 Что нового в 1.11.3
+
+Приём работает и на Android: уведомление Telegram, пришедшее на выданный
+FCM-токен, читается через `get_pushes()` ровно так же, как на iOS. Отличий
+два, и теперь они описаны везде в документации.
+
+Тело читаемо только тогда, когда токен зарегистрирован без секрета. У
+`account.registerDevice` есть поле `secret`, и с 256-байтным ключом — а для FCM
+(`token_type=2`) и VoIP (`token_type=9`) он обязателен и всегда есть у
+официальных клиентов — Telegram шифрует тело: шифртекст приходит в
+`payload["p"]`, рядом с тем, что добавляет сам транспорт (на FCM
+`google.c.sender.id`). Ключа у нас нет и расшифровать за вас мы не можем, так
+что на Android ждите шифртекст, если только не зарегистрировали токен сами и
+без секрета.
+
+`pushType` — поле APNs: на Android оно пустое, потому что в FCM такого поля
+нет, а `messageId` шестнадцатеричный только на APNs.
+
+Обновление: `python -m pip install --upgrade reghelp-client==1.11.3`.
+
 ### 🆕 Что нового в 1.11.0
 
 Уведомления, принятые на выданный push-токен, читаются методами `get_pushes()`
@@ -414,9 +454,10 @@ else:
 
 `wait_for_push` возвращает управление сразу, как только читать есть что либо
 ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
-(`pushesUntil` отсутствует, `listened` ложно). Приём работает на iOS (APNs), на
-Android (FCM) разворачивается; окно открывается не на каждой задаче и внутри
-одной платформы, поэтому проверяйте `listened`, прежде чем ждать код. В
+(`pushesUntil` отсутствует, `listened` ложно). Приём работает на обеих
+платформах — на iOS через APNs и на Android через FCM; окно открывается не на
+каждой задаче и внутри одной платформы, поэтому проверяйте `listened`, прежде
+чем ждать код. В
 `PushListResponse` есть и `pushesCount` — сколько уведомлений пришло всего,
 тогда как `pushes` держит последние тела; `dropped` говорит, сколько вытеснено.
 
@@ -658,17 +699,20 @@ snapshot = await client.get_pushes(task.id)
 
 `wait_for_push` возвращает управление сразу, как только читать есть что либо
 ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
-(`pushesUntil` отсутствует, `listened` ложно). Приём работает на iOS (APNs), на
-Android (FCM) разворачивается; окно открывается не на каждой задаче и внутри
-одной платформы, поэтому проверяйте `listened`, прежде чем ждать код. Чтение не
-меняет статус задачи, не списывает и не возвращает деньги.
+(`pushesUntil` отсутствует, `listened` ложно). Приём работает на обеих
+платформах — на iOS через APNs и на Android через FCM; окно открывается не на
+каждой задаче и внутри одной платформы, поэтому проверяйте `listened`, прежде
+чем ждать код. Чтение не меняет статус задачи, не списывает и не возвращает
+деньги.
 
 Открытым текстом или шифртекстом — решает ваша регистрация устройства. У
 `account.registerDevice` есть поле `secret`: без него (так можно для обычного
 APNs, `token_type=1`) Telegram шлёт уведомление открытым текстом и код лежит в
 `aps.alert`; с 256-байтным ключом — а для FCM (`token_type=2`) и VoIP
 (`token_type=9`) он обязателен — Telegram шифрует тело: шифртекст приходит в
-поле `p`, и прочитать его может только владелец ключа. Ключа у нас нет, расшифровать за вас мы не можем.
+поле `p`, и прочитать его может только владелец ключа. Ключа у нас нет,
+расшифровать за вас мы не можем. На Android ключ обязателен, поэтому шифрованное
+тело там обычный случай, а `pushType` пуст: в FCM такого поля нет.
 
 Полное описание адреса, поля ответа и коды остановки —
 <https://reghelp.net/api-docs#push-getpushes>.
