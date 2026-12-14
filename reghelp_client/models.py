@@ -51,12 +51,9 @@ class EmailType(str, Enum):
 class IntegrityTokenType(str, Enum):
     """Integrity token types.
 
-    - ``CLASSIC`` — default flow (omit ``type`` parameter on the wire).
-      Returns a long-lived strong-integrity token (MEETS_STRONG_INTEGRITY)
-      after Play Integrity Classic request (typically 1-3s).
-    - ``STD`` — Standard/Express flow (``type=std`` on the wire). Returns a
-      shorter-lived device-integrity token (MEETS_DEVICE_INTEGRITY) via the
-      cached device token path (typically 200-600ms).
+    - ``CLASSIC`` — classic Play Integrity request, the default (no ``type``
+      parameter is sent).
+    - ``STD`` — standard Play Integrity request (``type=std`` is sent).
     """
 
     CLASSIC = "classic"
@@ -97,16 +94,18 @@ class TokenResponse(BaseResponse):
 
 
 class AppParamsResponse(BaseModel):
-    """Server-maintained application metadata for a registrar provider."""
+    """Current parameters of a registrar provider application."""
 
     status: Optional[str] = Field(None, description="API response status")
-    app: Optional[str] = Field(None, description="Application flavor")
-    params: Dict[str, Any] = Field(default_factory=dict, description="Opaque app parameters")
+    app: Optional[str] = Field(None, description="Application code")
+    params: Dict[str, Any] = Field(
+        default_factory=dict, description="Application parameters, passed on as is"
+    )
     nativeFieldsStale: Optional[bool] = Field(
-        None, description="Whether native capture-derived fields need refresh"
+        None, description="True when part of params still matches an older build"
     )
     nativeFieldsVersionCode: Optional[int] = Field(
-        None, description="Version code represented by native fields"
+        None, description="Version code that part of params matches"
     )
     versionCode: Optional[int] = Field(None, description="Current application version code")
     versionName: Optional[str] = Field(None, description="Current application version name")
@@ -166,10 +165,9 @@ class BoundAttestationStatusResponse(BaseModel):
     keyboxDeviceId: Optional[str] = Field(
         None,
         description=(
-            "Opaque 'kb_<hex>' token for the keybox serving this session. Stable "
-            "while the session keeps its keybox, different after a rebind, and "
-            "unrelated to the token another session gets for the same keybox. "
-            "Empty means no keybox is bound."
+            "Opaque 'kb_<hex>' id of the attestation key bound to this session. "
+            "Stable while the binding keeps that key, different after a rebind, "
+            "and only meaningful within this session. Empty means no key is bound."
         ),
     )
     registrarSessionId: Optional[str] = Field(None, description="Client registrar session ID")
@@ -177,7 +175,13 @@ class BoundAttestationStatusResponse(BaseModel):
     device_profile: Dict[str, Any] = Field(
         default_factory=dict, description="Bound Android device/build profile"
     )
-    rebind_required: Optional[bool] = Field(None, description="Binding must be refreshed")
+    rebind_required: Optional[bool] = Field(
+        None,
+        description=(
+            "The bound attestation key is no longer available; the next attestation "
+            "task in this session gets a new key"
+        ),
+    )
     rebindRequired: Optional[bool] = Field(None, description="Legacy rebind marker")
     message: Optional[str] = Field(None, description="Error or status message")
     detail: Optional[str] = Field(None, description="Additional error detail")
@@ -200,7 +204,7 @@ class PushStatusResponse(BaseStatusResponse):
 
 
 class ReceivedPush(BaseModel):
-    """One notification the worker received on an issued APNs token."""
+    """One notification received on an issued push token."""
 
     receivedAt: datetime = Field(..., description="Arrival time, UTC")
     pushType: Optional[int] = Field(
@@ -238,19 +242,22 @@ class PushListResponse(BaseModel):
     pushesUntil: Optional[datetime] = Field(
         None,
         description=(
-            "End of the reception window, UTC; absent when the task was not listened on "
-            "-- reception works on iOS (APNs) and on Android (FCM), and even within one "
-            "platform a task can land on a node without it"
+            "End of reception, UTC; absent when this task has no reception, "
+            "which is a normal answer"
         ),
     )
     pushesClosed: Optional[str] = Field(
-        None, description="Why reception stopped: window, limit, transport, protocol, ..."
+        None,
+        description=(
+            "Set once reception has ended: 'window' when its time ran out, another "
+            "code when it stopped earlier"
+        ),
     )
     pushesCount: int = Field(0, description="How many arrived in total, dropped bodies included")
 
     @property
     def listened(self) -> bool:
-        """Whether the worker listened on this token at all."""
+        """Whether this task has reception at all."""
         return self.pushesUntil is not None
 
     @property
@@ -313,11 +320,9 @@ class VoipStatusResponse(BaseStatusResponse):
 class AttestationStatusResponse(BaseStatusResponse):
     """Status of Android Key Attestation task.
 
-    When ``status == TaskStatus.DONE`` the response carries the full
-    `SignResponse` payload from attestation-server: the X.509 certificate
-    chain (DER, base64), an optional ECDSA signature over the caller's
-    ``enc`` payload, the ephemeral leaf private key, and the keybox
-    device id.
+    When ``status == TaskStatus.DONE`` the response carries the X.509
+    certificate chain (DER, base64), an optional ECDSA signature over the
+    caller's ``enc`` payload and the leaf private key.
     """
 
     authorization: Optional[str] = Field(
@@ -331,10 +336,7 @@ class AttestationStatusResponse(BaseStatusResponse):
     )
     keyboxDeviceId: Optional[str] = Field(
         None,
-        description=(
-            "Always None: the server stopped disclosing which keybox served a "
-            "plain attestation task. Kept so existing callers keep importing."
-        ),
+        description="Always None for plain attestation tasks; kept for compatibility.",
     )
 
 
@@ -395,18 +397,14 @@ class IntegrityRequest(BaseModel):
         ge=1,
         le=2_147_483_647,
         alias="appVersionCode",
-        description=(
-            "APK versionCode of the target app (mandatory). Sent as appVersionCode. "
-            "Must match the version used when the request package is signed."
-        ),
+        description="APK versionCode of the target app (required). Sent as appVersionCode.",
     )
     token_type: Optional[IntegrityTokenType] = Field(
         None,
         alias="type",
         description=(
-            "Integrity token type. Omit or pass 'classic' for Classic flow "
-            "(MEETS_STRONG_INTEGRITY). Pass 'std' for Standard/Express flow "
-            "(MEETS_DEVICE_INTEGRITY)."
+            "Integrity token type. Omit or pass 'classic' for a classic request; "
+            "pass 'std' for a standard request."
         ),
     )
     ref: Optional[str] = Field(None, description="Referral code")

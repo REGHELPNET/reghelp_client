@@ -182,8 +182,7 @@ class RegHelpClient:
 
         The public ``request_id=`` argument is the canonical idempotency token.
         It travels as an HTTP header (``Idempotency-Key``) rather than a query
-        parameter so the Key API idempotency middleware can dedupe repeated
-        paid task creation. When the caller omits ``request_id``, generate one
+        parameter so the Key API can dedupe repeated paid task creation. When the caller omits ``request_id``, generate one
         once for this logical SDK call; ``_make_request`` then preserves the
         same header across its internal retries. Callers retrying the whole SDK
         method after an ambiguous network outcome should pass their original
@@ -265,19 +264,17 @@ class RegHelpClient:
         """
         Execute HTTP request with error handling and retry logic.
 
-        ``method`` is GET by default (every legacy endpoint in this client
-        ships query-string params over GET). Pass ``method="POST"`` for
-        endpoints that mutate server state — params still go on the query
-        string, body stays empty, which matches FastAPI's behaviour when
-        all parameters are declared via ``Query(...)``.
+        ``method`` is GET by default (every endpoint in this client takes
+        query-string params over GET). With ``method="POST"`` params still go
+        on the query string and the body stays empty.
 
         ``headers`` carries request-scoped HTTP headers (e.g. the
         ``Idempotency-Key`` used by paid task-creation endpoints). It is
         preserved verbatim across every retry so an idempotent request keeps
         the same key on a 429/timeout/network re-send.
 
-        HTTP 503 on a ``.../getStatus`` read is treated as temporary (the task
-        store could not be read): the request is repeated up to
+        HTTP 503 on a ``.../getStatus`` or ``/push/getPushes`` read is treated
+        as temporary: the request is repeated up to
         ``max_retries`` times, waiting for the server's ``Retry-After`` when it
         is sent, and then surfaces as ``ServiceUnavailableError``. Other
         endpoints are not repeated on 503.
@@ -445,7 +442,7 @@ class RegHelpClient:
         provider: str,
         app_name: str,
     ) -> AppParamsResponse:
-        """Get server-maintained opaque app parameters for a provider flavor."""
+        """Get the current parameters of a provider application (pass ``params`` on as is)."""
         app = self._required_text(app_name, "app_name")
         data = await self._make_request(
             self._provider_endpoint(provider, "/appParams"),
@@ -686,25 +683,22 @@ class RegHelpClient:
         """
         Get the notifications received on an issued push token.
 
-        A separate endpoint from ``get_push_status`` on purpose: the paid result
-        is the token, so this call never changes the task, charges or refunds,
-        and it may be polled faster than the status.
+        Free: the paid result is the token, so this call never changes the task,
+        charges or refunds, and it may be polled faster than the status.
 
-        ``pushesUntil`` absent means the task was not listened on at all, and no
-        notification can ever appear for it: reception works on iOS (APNs) and on
-        Android (FCM), and even within one platform a task can land on a node
-        without it, which is a normal answer rather than an error.
-        ``pushesClosed`` set means reception has stopped and polling can end.
+        ``pushesUntil`` absent means this task has no reception and no
+        notification will appear for it. That is a normal answer, not an error.
+        ``pushesClosed`` set means reception has ended and polling can stop.
 
-        Whether a body is readable is decided by your device registration, not by
-        the platform: ``account.registerDevice`` takes a ``secret``, and without
-        one -- which plain APNs (``token_type=1``) allows -- Telegram sends the
-        alert in the clear with the code in ``aps.alert``. With a 256-byte key,
-        mandatory for FCM (``token_type=2``) and VoIP (``token_type=9``) and
-        always present in the official clients, Telegram encrypts the body: the
-        ciphertext arrives in a ``p`` field, next to whatever the transport adds
-        of its own (``google.c.sender.id`` on FCM). We never see that key and
-        cannot decrypt for you.
+        Whether a body is readable depends on how the token was registered with
+        Telegram: ``account.registerDevice`` takes a ``secret``. Without one,
+        which plain APNs (``token_type=1``) allows, Telegram sends the alert in
+        the clear with the code in ``aps.alert``. With a 256-byte key, required
+        for FCM (``token_type=2``) and VoIP (``token_type=9``) and always set by
+        the official clients, Telegram encrypts the body: the ciphertext arrives
+        in a ``p`` field, next to fields the transport adds itself
+        (``google.c.sender.id`` on FCM). REGHelp does not have that key and
+        cannot decrypt the body.
 
         Args:
             task_id: Task ID of /push/getToken or /pushVoip/getToken
@@ -731,9 +725,9 @@ class RegHelpClient:
 
         Returns as soon as there is something to read, so a caller waiting for a
         verification code gets it without waiting out the whole window. Returns
-        just as readily when nothing can arrive any more -- reception closed, or
-        the task was never listened on -- instead of polling to the deadline for
-        an answer that cannot change.
+        just as readily when nothing can arrive any more -- reception ended, or
+        the task has no reception -- instead of polling to the deadline for an
+        answer that cannot change.
 
         A temporary HTTP 503 does not end the wait: polling continues until
         ``timeout``, as in ``wait_for_result``.
@@ -793,7 +787,7 @@ class RegHelpClient:
         status: PushStatusType,
     ) -> bool:
         """
-        Set status of failed push token task (for refund).
+        Report a push token that did not work, for a refund under the service rules.
 
         Args:
             task_id: Task ID
@@ -885,8 +879,8 @@ class RegHelpClient:
         """Read available address count without allocating a task or charging balance.
 
         ``app_name`` is an application code (e.g. tg, ig, wa) or supported alias.
-        Disabled services raise ServiceDisabledError; unavailable or stale stock
-        raises ExternalServiceError. A successful count of zero is valid.
+        A disabled email type raises ServiceDisabledError; stock that cannot be
+        read raises ExternalServiceError. A successful count of zero is valid.
         """
         data = await self._make_request(
             "/email/getStock", {"appName": app_name, "type": email_type.value}
@@ -976,17 +970,15 @@ class RegHelpClient:
             app_device: Device type (currently only ``AppDevice.ANDROID`` is
                 meaningful for Play Integrity).
             nonce: Nonce string (URL-safe Base64, 16-500 characters).
-            app_version_code: **Mandatory** APK ``versionCode`` of the target
-                app. Required since Key API v2026-05. Must match the version
-                used when the package is signed by Play. Range: 1..2_147_483_647.
+            app_version_code: **Required** APK ``versionCode`` of the target
+                app. Range: 1..2_147_483_647.
             ref: Referral tag (optional).
             webhook: URL for webhook notifications (optional).
             request_id: Stable idempotency key for retrying the same paid task intent.
             token_type: Integrity token type. Omit or pass
-                :attr:`IntegrityTokenType.CLASSIC` for Classic flow
-                (``MEETS_STRONG_INTEGRITY``). Pass
-                :attr:`IntegrityTokenType.STD` for Standard/Express flow
-                (``MEETS_DEVICE_INTEGRITY``, faster).
+                :attr:`IntegrityTokenType.CLASSIC` for a classic request. Pass
+                :attr:`IntegrityTokenType.STD` (or "std", "standard",
+                "express") for a standard request.
 
         Returns:
             Information about the created task.
@@ -1067,20 +1059,17 @@ class RegHelpClient:
         webhook: Optional[str] = None,
         request_id: Optional[str] = None,
     ) -> TokenResponse:
-        """Issue an Android Key Attestation cert chain.
+        """Create an Android Key Attestation task.
 
-        Wraps a TEE-bound keybox from the server-side pool and returns an
-        X.509 chain with KeyMint attestation extension (OID 1.3.6.1.4.1.11129.2.1.17).
-        Package name and signature default to a stock app fingerprint, but
-        every field is overridable for use against any Google-issued challenge.
+        The result is an X.509 certificate chain with the KeyMint attestation
+        extension (OID 1.3.6.1.4.1.11129.2.1.17) over the given challenge.
 
         Args:
             authkey: Challenge nonce from Google. Hex or base64, 4-512 chars.
-                This is the **only mandatory** field — every other knob has a
-                sensible default on the attestation-server side.
-            verified_boot_key: Optional 32-byte hex; defaults to a zero
-                placeholder normalised by the server.
-            verified_boot_hash: Optional 32-byte hex; same default behaviour.
+                The **only required** field: the API fills in every field you
+                omit.
+            verified_boot_key: Optional 32-byte hex.
+            verified_boot_hash: Optional 32-byte hex.
             apk_version_code: Override the embedded APK versionCode.
                 Range 1..2_147_483_647.
             package_name: Override the embedded package name.
@@ -1135,8 +1124,8 @@ class RegHelpClient:
         When ``status == TaskStatus.DONE`` the response includes
         ``authorization`` (base64 DER cert chain), ``leafPrivateKeyB64``
         and — if the original request carried ``enc`` — the ECDSA ``sign``.
-        ``keyboxDeviceId`` stays None here; only the registrar flow reports
-        the keybox bound to a session.
+        ``keyboxDeviceId`` is always None here and kept for compatibility; the
+        registrar API reports it for bound sessions.
         """
         data = await self._make_request(
             "/attestation/getStatus",
@@ -1234,7 +1223,8 @@ class RegHelpClient:
 
         Args:
             task_id: Task ID
-            service: Service type ('push', 'email', 'integrity', 'recaptcha', 'voip')
+            service: Service type ('push', 'voip', 'email', 'integrity',
+                'attestation', 'recaptcha')
             timeout: Maximum wait time in seconds
             poll_interval: Interval between checks in seconds
 

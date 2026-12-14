@@ -22,6 +22,7 @@ from reghelp_client import (
     RegHelpError,
     UnauthorizedError,
 )
+from reghelp_client.exceptions import TimeoutError as RegHelpTimeoutError
 
 # Setup logging
 logging.basicConfig(
@@ -49,11 +50,9 @@ async def get_telegram_push_token(client: RegHelpClient) -> Optional[str]:
         logger.info("📱 Creating task for Telegram iOS push token...")
 
         # Create task
-        task = await client.get_push_token(
-            app_name="tgiOS", app_device=AppDevice.IOS, ref="demo_example"
-        )
+        task = await client.get_push_token(app_name="tgiOS", app_device=AppDevice.IOS)
 
-        logger.info(f"✅ Task created: {task.id} (price: {task.price} RUB)")
+        logger.info(f"✅ Task created: {task.id} (price: {task.price}, balance: {task.balance})")
 
         # Wait for result with automatic polling
         result = await client.wait_for_result(
@@ -63,12 +62,25 @@ async def get_telegram_push_token(client: RegHelpClient) -> Optional[str]:
             poll_interval=3.0,  # check every 3 seconds
         )
 
-        if result.token:
-            logger.info(f"🎉 Push token received: {result.token[:50]}...")
-            return result.token
-        else:
-            logger.error("❌ Token not received")
+        if result.status != "done" or not result.token:
+            logger.error(f"❌ Token not received: {result.status} {result.message}")
             return None
+
+        logger.info(f"🎉 Push token received: {result.token}")
+
+        # Notifications sent to the token can be read back for free
+        try:
+            received = await client.wait_for_push(task.id, timeout=60.0)
+            if not received.listened:
+                logger.info("📭 No reception for this task")
+            elif received.pushes:
+                logger.info(f"📩 First notification: {received.pushes[0].payload}")
+            else:
+                logger.info(f"📪 Reception ended: {received.pushesClosed}")
+        except RegHelpTimeoutError:
+            logger.info("⏰ No notification within 60 seconds")
+
+        return result.token
 
     except Exception as e:
         logger.error(f"❌ Error getting push token: {e}")
@@ -102,7 +114,7 @@ async def get_temporary_email(client: RegHelpClient) -> Optional[str]:
                 logger.info(f"📬 Verification code: {email_result.code}")
                 return email_result.code
 
-        except asyncio.TimeoutError:
+        except RegHelpTimeoutError:
             logger.info("⏰ Verification code not received within 30 seconds")
 
         return email_task.email
@@ -137,7 +149,7 @@ async def parallel_tasks_example(client: RegHelpClient) -> None:
     try:
         # Create multiple tasks in parallel
         tasks = await asyncio.gather(
-            *[client.get_push_token("tgiOS", AppDevice.IOS, ref=f"parallel_{i}") for i in range(3)],
+            *[client.get_push_token("tgiOS", AppDevice.IOS) for _ in range(3)],
             return_exceptions=True,
         )
 

@@ -28,14 +28,14 @@ class RegHelpError(Exception):
 
 
 class RateLimitError(RegHelpError):
-    """Exception raised when the provider-configured rate limit is exceeded."""
+    """Exception raised when the API rate limit is exceeded (HTTP 429)."""
 
     def __init__(self, message: str = "Rate limit exceeded") -> None:
         super().__init__(message, status_code=429)
 
 
 class ServiceDisabledError(RegHelpError):
-    """Exception raised when a service is temporarily disabled by the administrator."""
+    """Exception raised when a service is temporarily disabled (SERVICE_DISABLED)."""
 
     def __init__(self, service: str) -> None:
         message = f"Service '{service}' is temporarily disabled"
@@ -70,7 +70,7 @@ class InvalidParameterError(RegHelpError):
 
 
 class ExternalServiceError(RegHelpError):
-    """Exception raised when an external provider returns an error."""
+    """Exception raised when the API could not complete the request (EXTERNAL_ERROR, UPSTREAM_ERROR)."""
 
     def __init__(self, message: str = "External service error") -> None:
         super().__init__(message, status_code=502)
@@ -79,10 +79,9 @@ class ExternalServiceError(RegHelpError):
 class ServiceUnavailableError(ExternalServiceError):
     """Exception raised when the API answers HTTP 503 for a temporary reason.
 
-    The task itself is not affected: the status read failed (for example while
-    the task store switches its primary node) and the same request can be
-    repeated. ``retry_after`` holds the server's ``Retry-After`` hint in
-    seconds when one was sent.
+    The task itself is not affected: the status read failed and the same
+    request can be repeated. ``retry_after`` holds the server's
+    ``Retry-After`` hint in seconds when one was sent.
     """
 
     def __init__(

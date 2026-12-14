@@ -1,401 +1,165 @@
-# REGHelp Python Client – Installation & Setup / Установка и настройка
+# REGHelp Python Client: installation / установка
 
-Latest release / Текущий релиз: **1.10.0** (the closed Cloudflare Turnstile service is removed / закрытый сервис Cloudflare Turnstile удалён).
+## English
 
-```bash
-python -m pip install --upgrade reghelp-client==1.10.0
-```
-
-## 🇬🇧 English
-
-### 🚀 Quick installation
-
-#### From PyPI (recommended)
+### Install
 
 ```bash
 pip install reghelp-client
 ```
 
-#### For development
+Upgrade to the latest release:
 
 ```bash
-pip install "reghelp-client[dev]"
+pip install --upgrade reghelp-client
 ```
 
-#### From source
-
-```bash
-git clone https://github.com/REGHELPNET/reghelp_client.git
-cd reghelp_client
-pip install -e .
-```
-
-## 📋 Requirements
-
-* **Python**: 3.8+
-* **Dependencies**:
-  * `httpx >= 0.27.0` – HTTP client
-  * `pydantic >= 2.0.0` – data validation & typing
-  * `typing-extensions >= 4.5.0` – typing helpers
-
----
-
-# 🇷🇺 Русская версия
-
-## 🚀 Быстрая установка
-
-### Из PyPI (рекомендуется)
-
-```bash
-pip install reghelp-client
-```
-
-### Для разработки
-
-```bash
-pip install reghelp-client[dev]
-```
-
-### Из исходного кода
-
-```bash
-git clone https://github.com/REGHELPNET/reghelp_client.git
-cd reghelp_client
-pip install -e .
-```
-
-## 📋 Требования
-
-- **Python**: 3.8+
-- **Зависимости**:
-  - `httpx >= 0.27.0` - для HTTP запросов
-  - `pydantic >= 2.0.0` - для валидации данных
-  - `typing-extensions >= 4.5.0` - для типизации
-
-## 🔧 Настройка
-
-### Получение API ключа
-
-1. Зарегистрируйтесь на [reghelp.net](https://reghelp.net)
-2. Пополните баланс
-3. Получите API ключ в личном кабинете
-
-### Настройка переменных окружения
-
-```bash
-export REGHELP_API_KEY="your_api_key_here"
-```
-
-Или создайте файл `.env`:
-
-```bash
-REGHELP_API_KEY=your_api_key_here
-```
-
-## 🧪 Проверка установки
-
-Создайте файл `test_installation.py`:
-
-```python
-import asyncio
-from reghelp_client import RegHelpClient
-
-async def test():
-    async with RegHelpClient("your_api_key") as client:
-        # Проверка доступности API
-        health = await client.health_check()
-        print(f"API доступен: {health}")
-        
-        # Проверка баланса
-        balance = await client.get_balance()
-        print(f"Баланс: {balance.balance} {balance.currency}")
-
-if __name__ == "__main__":
-    asyncio.run(test())
-```
-
-Запустите:
-
-```bash
-python test_installation.py
-```
-
-## 🛠️ Разработка
-
-### Установка зависимостей для разработки
-
-```bash
-pip install -e ".[dev]"
-```
-
-### Запуск тестов
-
-```bash
-pytest
-```
-
-### Запуск тестов с покрытием
-
-```bash
-pytest --cov=reghelp_client --cov-report=html
-```
-
-### Форматирование кода
-
-```bash
-black reghelp_client/ tests/ examples/
-```
-
-### Линтинг
-
-```bash
-ruff check reghelp_client/ tests/ examples/
-```
-
-### Проверка типов
-
-```bash
-mypy reghelp_client/
-```
-
-## 📁 Структура проекта
-
-```
-reghelp_client/
-├── reghelp_client/           # Основная библиотека
-│   ├── __init__.py          # Экспорты
-│   ├── client.py            # Основной клиент
-│   ├── models.py            # Модели данных
-│   ├── exceptions.py        # Исключения
-│   └── requirements.txt     # Зависимости
-├── examples/                # Примеры использования
-│   └── basic_usage.py       # Базовый пример
-├── tests/                   # Тесты
-│   └── test_client.py       # Тесты клиента
-├── README.md                # Основная документация
-├── INSTALL.md              # Инструкции по установке
-├── setup.py                # Установка (legacy)
-├── pyproject.toml          # Современная конфигурация
-└── requirements.txt        # Зависимости разработки
-```
-
-## 🔍 Примеры использования
-
-### Базовый пример
-
-```python
-import asyncio
-from reghelp_client import RegHelpClient, AppDevice
-
-async def main():
-    async with RegHelpClient("your_api_key") as client:
-        # Получить push токен
-        task = await client.get_push_token(
-            app_name="tgiOS",
-            app_device=AppDevice.IOS
-        )
-        
-        # Ждать результат
-        result = await client.wait_for_result(task.id, "push")
-        print(f"Токен: {result.token}")
-
-asyncio.run(main())
-```
-
-### С обработкой ошибок
-
-```python
-import asyncio
-from reghelp_client import (
-    RegHelpClient, 
-    RegHelpError, 
-    RateLimitError,
-    UnauthorizedError
-)
-
-async def safe_example():
-    try:
-        async with RegHelpClient("your_api_key") as client:
-            balance = await client.get_balance()
-            print(f"Баланс: {balance.balance}")
-            
-    except UnauthorizedError:
-        print("Неверный API ключ")
-    except RateLimitError:
-        print("Превышен лимит запросов")
-    except RegHelpError as e:
-        print(f"Ошибка API: {e}")
-
-asyncio.run(safe_example())
-```
-
-## 🌐 Переменные окружения
-
-| Переменная | Описание | Пример |
-|------------|----------|---------|
-| `REGHELP_API_KEY` | API ключ | `demo_123abc` |
-| `REGHELP_BASE_URL` | Базовый URL API | `https://api.reghelp.net` |
-| `REGHELP_TIMEOUT` | Таймаут запросов (сек) | `30` |
-| `REGHELP_MAX_RETRIES` | Максимум повторов | `3` |
-
-## 🔒 Безопасность
-
-### Хранение API ключей
-
-❌ **НЕ ДЕЛАЙТЕ ТАК:**
-
-```python
-# Не храните ключи в коде!
-client = RegHelpClient("real_api_key_here")
-```
-
-✅ **ПРАВИЛЬНО:**
-
-```python
-import os
-api_key = os.getenv("REGHELP_API_KEY")
-client = RegHelpClient(api_key)
-```
-
-### Логирование
-
-Будьте осторожны с логированием - не выводите API ключи:
-
-```python
-import logging
-
-# Настройка безопасного логирования
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("reghelp_client")
-
-# Фильтр для скрытия API ключей
-class APIKeyFilter(logging.Filter):
-    def filter(self, record):
-        if hasattr(record, 'msg'):
-            record.msg = str(record.msg).replace(api_key, "[HIDDEN]")
-        return True
-
-logger.addFilter(APIKeyFilter())
-```
-
-## 🐛 Отладка
-
-### Включение debug логов
-
-```python
-import logging
-logging.basicConfig(level=logging.DEBUG)
-```
-
-### Просмотр HTTP запросов
-
-```python
-import httpx
-import logging
-
-# Логирование httpx
-logging.getLogger("httpx").setLevel(logging.DEBUG)
-```
-
-### Кастомный HTTP клиент
-
-```python
-import httpx
-from reghelp_client import RegHelpClient
-
-# Клиент с отладкой
-http_client = httpx.AsyncClient(
-    timeout=60.0,
-    verify=False,  # Только для отладки!
-)
-
-client = RegHelpClient(
-    api_key="your_key",
-    http_client=http_client
-)
-```
-
-## 📊 Мониторинг производительности
-
-### Измерение времени запросов
-
-```python
-import time
-import asyncio
-from reghelp_client import RegHelpClient
-
-async def benchmark():
-    async with RegHelpClient("your_api_key") as client:
-        start = time.time()
-        
-        balance = await client.get_balance()
-        
-        elapsed = time.time() - start
-        print(f"Запрос занял: {elapsed:.2f} сек")
-
-asyncio.run(benchmark())
-```
-
-### Параллельные запросы
-
-```python
-import asyncio
-from reghelp_client import RegHelpClient, AppDevice
-
-async def parallel_requests():
-    async with RegHelpClient("your_api_key") as client:
-        # Создаем 5 задач параллельно
-        tasks = await asyncio.gather(*[
-            client.get_push_token("tgiOS", AppDevice.IOS)
-            for _ in range(5)
-        ])
-        
-        print(f"Создано {len(tasks)} задач")
-
-asyncio.run(parallel_requests())
-```
-
-## 🆘 Устранение неполадок
-
-### Частые проблемы
-
-1. **"Invalid API key"**
-   - Проверьте правильность API ключа
-   - Убедитесь, что ключ активен
-
-2. **"Rate limit exceeded"**
-   - Снизьте частоту запросов
-   - Используйте retry с увеличивающейся задержкой
-
-3. **"Connection timeout"**
-   - Увеличьте таймаут
-   - Проверьте интернет соединение
-
-4. **"Task not found"**
-   - Проверьте правильность ID задачи
-   - Задача могла устареть (срок жизни ~1 час)
-
-### Получение помощи
-
-- 📧 Email: support@reghelp.net
-- 🐛 Issues: https://github.com/REGHELPNET/reghelp_client/issues
-- 📖 Документация: https://reghelp.net/api-docs
-
-## 📈 Обновления
-
-### Проверка версии
+Check the installed version:
 
 ```python
 import reghelp_client
 print(reghelp_client.__version__)
 ```
 
-### Обновление библиотеки
+### Requirements
+
+* Python 3.8+
+* `httpx >= 0.27.0`, `pydantic >= 2.0.0`, `typing-extensions >= 4.5.0`
+  (installed automatically)
+
+### API key
+
+1. Sign up at [reghelp.net](https://reghelp.net).
+2. Top up the balance.
+3. Copy the API key from your dashboard.
+
+The client does not read environment variables or `.env` files. Store the key
+outside your code and pass it in yourself:
+
+```bash
+export REGHELP_API_KEY="your_api_key"
+```
+
+```python
+import os
+from reghelp_client import RegHelpClient
+
+client = RegHelpClient(os.environ["REGHELP_API_KEY"])
+```
+
+### Check the setup
+
+```python
+import asyncio
+import os
+
+from reghelp_client import RegHelpClient
+
+
+async def main() -> None:
+    async with RegHelpClient(os.environ["REGHELP_API_KEY"]) as client:
+        print("API reachable:", await client.health_check())
+        balance = await client.get_balance()
+        print(f"Balance: {balance.balance} {balance.currency}")
+
+
+asyncio.run(main())
+```
+
+A wrong key raises `UnauthorizedError` on `get_balance()`.
+
+### Troubleshooting
+
+| Symptom | What to do |
+|---------|------------|
+| `UnauthorizedError` | Check the key in your dashboard. |
+| `InsufficientFundsError` | Top up the balance. |
+| `RateLimitError` | Lower the request rate; the client already retried with growing delays. |
+| `reghelp_client.exceptions.TimeoutError` | Raise `timeout=` in `RegHelpClient(...)` or in `wait_for_result(...)`, check your connection. |
+| `TaskNotFoundError` | Check the task id and that it was created with the same API key. |
+
+API reference: <https://reghelp.net/api-docs>. Support: support@reghelp.net,
+Telegram [@reghelp](https://t.me/reghelp).
+
+---
+
+## Русская версия
+
+### Установка
+
+```bash
+pip install reghelp-client
+```
+
+Обновление до последней версии:
 
 ```bash
 pip install --upgrade reghelp-client
 ```
 
-### Миграция с версии 0.x
+Проверить установленную версию:
 
-При обновлении с более старых версий возможны breaking changes. Проверьте CHANGELOG.md для деталей.
+```python
+import reghelp_client
+print(reghelp_client.__version__)
+```
+
+### Требования
+
+* Python 3.8+
+* `httpx >= 0.27.0`, `pydantic >= 2.0.0`, `typing-extensions >= 4.5.0`
+  (ставятся автоматически)
+
+### API-ключ
+
+1. Зарегистрируйтесь на [reghelp.net](https://reghelp.net).
+2. Пополните баланс.
+3. Скопируйте API-ключ в личном кабинете.
+
+Клиент не читает переменные окружения и файлы `.env`. Храните ключ вне кода и
+передавайте его сами:
+
+```bash
+export REGHELP_API_KEY="your_api_key"
+```
+
+```python
+import os
+from reghelp_client import RegHelpClient
+
+client = RegHelpClient(os.environ["REGHELP_API_KEY"])
+```
+
+### Проверка
+
+```python
+import asyncio
+import os
+
+from reghelp_client import RegHelpClient
+
+
+async def main() -> None:
+    async with RegHelpClient(os.environ["REGHELP_API_KEY"]) as client:
+        print("API доступен:", await client.health_check())
+        balance = await client.get_balance()
+        print(f"Баланс: {balance.balance} {balance.currency}")
+
+
+asyncio.run(main())
+```
+
+Неверный ключ даёт `UnauthorizedError` на `get_balance()`.
+
+### Частые проблемы
+
+| Что видно | Что делать |
+|-----------|------------|
+| `UnauthorizedError` | Проверьте ключ в личном кабинете. |
+| `InsufficientFundsError` | Пополните баланс. |
+| `RateLimitError` | Снизьте частоту запросов; клиент уже повторил запрос с растущей паузой. |
+| `reghelp_client.exceptions.TimeoutError` | Увеличьте `timeout=` в `RegHelpClient(...)` или в `wait_for_result(...)`, проверьте соединение. |
+| `TaskNotFoundError` | Проверьте идентификатор задачи и что она создана тем же API-ключом. |
+
+Документация API: <https://reghelp.net/api-docs>. Поддержка:
+support@reghelp.net, Telegram [@reghelp](https://t.me/reghelp).

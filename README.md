@@ -1,1089 +1,1083 @@
-# REGHelp Python SDK for Push Tokens, CAPTCHA, Play Integrity & Email APIs
+# REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
 ![Version](https://img.shields.io/badge/version-1.11.3-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
-REGHelp Python Client is an asynchronous Python SDK for the REGHelp Key API. Use it to integrate mobile testing and automation workflows for iOS and Android push tokens, VoIP push, reCAPTCHA Mobile, Google Play Integrity, iCloud Hide My Email, Gmail OAuth, webhooks, and task status polling.
+Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
+push and VoIP push tokens, notifications received on an issued token, iCloud and
+Gmail addresses with verification codes, Google Play Integrity tokens, Android
+Key Attestation, reCAPTCHA Mobile and the provider registrar API.
 
 ```bash
 pip install reghelp-client
 ```
 
-## What You Can Automate
-
-| API area | Supported workflows |
-| --- | --- |
-| Push Token API | APNS, FCM, Telegram iOS/Android push tokens, VoIP push tokens |
-| CAPTCHA API | reCAPTCHA Mobile, challenge status polling |
-| Device Attestation | Google Play Integrity tokens for Android testing flows |
-| Provider Registrar API | Client-owned sessions, Android profile binding, bound Integrity and Key Attestation |
-| Email API | iCloud Hide My Email, Gmail OAuth, email verification code polling |
-| Integration tooling | Async Python client, typed Pydantic models, retries, webhooks |
-
-Built for QA engineers, mobile automation teams, and backend developers who need a typed `async`/`await` Python client for REGHelp services.
-
-Русская версия ниже: асинхронный Python SDK для REGHelp Key API, push-токенов, reCAPTCHA Mobile, Play Integrity, iCloud HME, Gmail OAuth и webhook-интеграций.
-
----
-
-## 📑 Table of contents / Содержание
-
-1. [Features](#-features)
-2. [Installation](#-installation)
-3. [Quick start](#-quick-start)
-4. [Paid task idempotency](#paid-task-idempotency)
-5. [What's new](#-whats-new-in-171)
-6. [Environment variables](#-environment-variables)
-7. [Testing](#-testing)
-8. [Contributing](#-contributing)
-9. [FAQ](#-faq)
-10. [Changelog](#-changelog)
-
----
-
-## 🇬🇧 English
-
-Modern asynchronous Python library for interacting with the REGHelp Key API. It supports all services: Push tokens, Email, Integrity, VoIP Push and Recaptcha Mobile.
-
-### 🚀 Features
-
-* **Asynchronous first** – full `async`/`await` support powered by `httpx`.
-* **Type-safe** – strict typing with Pydantic data models.
-* **Retries with exponential back-off** built-in; status polls also survive a temporary HTTP 503 and honour `Retry-After`.
-* **Smart rate-limit handling** (provider-configurable).
-* **Async context-manager** for automatic resource management.
-* **Webhook support** out of the box.
-* **Comprehensive error handling** with dedicated exception classes.
-* **Exactly-once paid intents** through `request_id` / `Idempotency-Key`.
-
-### Provider registrar API
-
-Client applications own `registrar_session_id`; the SDK owns HTTP transport and
-provider routes. The same binding is reused for Android profile, Play Integrity
-and Key Attestation:
-
-```python
-binding = await client.start_registrar(
-    "whatsapp", "client-session-id", "wa", 262708500
-)
-integrity_task = await client.get_bound_integrity_token(
-    "whatsapp",
-    "client-session-id",
-    "wa",
-    nonce,
-    262708500,
-    token_type="std",
-)
-integrity = await client.get_bound_integrity_status(
-    "whatsapp", integrity_task.id, "client-session-id"
-)
-```
-
-Application code must use these public methods and must not call `_make_request`
-or assemble Key API URLs directly.
-
-### Paid task idempotency
-
-Every paid task-creation method accepts `request_id`. The SDK sends it as the
-`Idempotency-Key` header, and the Key API returns the original task for a replay
-of the same intent instead of creating a second debit.
-
-```python
-from uuid import uuid4
-
-intent_id = str(uuid4())
-
-try:
-    task = await client.get_push_token(
-        app_name="tgiOS",
-        app_device=AppDevice.IOS,
-        request_id=intent_id,
-    )
-except NetworkError:
-    # The server may have committed the first request before the connection was
-    # lost. Retry the whole SDK call with the SAME logical intent id.
-    task = await client.get_push_token(
-        app_name="tgiOS",
-        app_device=AppDevice.IOS,
-        request_id=intent_id,
-    )
-```
-
-If `request_id` is omitted, the SDK generates a UUID and reuses it across its
-built-in 429/timeout/network retries. If application code retries the whole SDK
-method after losing the response, it must retain and pass the original
-`request_id`. Reusing one key with different parameters is rejected.
-
-This contract applies to `get_push_token`, `get_voip_token`, `get_email`,
-`get_integrity_token`, `get_attestation_token`, and
-`get_recaptcha_mobile_token`.
-
-### 🆕 What's new in 1.11.3
-
-Reception works on Android too: a Telegram notification sent to an issued FCM
-token comes back from `get_pushes()` exactly as it does on iOS. Two things
-differ, and the docs now say so throughout.
-
-A body is readable only when the token was registered without a secret.
-`account.registerDevice` takes one, and with a 256-byte key -- mandatory for
-FCM (`token_type=2`) and VoIP (`token_type=9`), and always present in the
-official clients -- Telegram encrypts the body: the ciphertext arrives in
-`payload["p"]`, next to whatever the transport adds of its own
-(`google.c.sender.id` on FCM). We never see that key and cannot decrypt for
-you, so on Android expect ciphertext unless you registered the token yourself
-without a secret.
-
-`pushType` is an APNs field: it is empty on Android, where FCM carries no such
-thing, and `messageId` is hex only on APNs.
-
-Upgrade with `python -m pip install --upgrade reghelp-client==1.11.3`.
-
-### 🆕 What's new in 1.11.0
-
-Read the notifications that arrived on an issued push token with
-`get_pushes()` and `wait_for_push()`. After a token is issued the worker keeps
-its APNs or FCM session open for a while and stores whatever arrives on it -- a
-Telegram verification code, for instance. It is free: the token is the paid
-result, and reading the bodies never changes the task, charges or refunds.
-
-```python
-received = await client.wait_for_push(task.id, timeout=90)
-
-if not received.listened:
-    print("nothing listened on this task: no window")
-elif received.pushes:
-    first = received.pushes[0]
-    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
-else:
-    print(f"reception ended: {received.pushesClosed}")
-```
-
-`wait_for_push` returns as soon as there is something to read, or as soon as
-nothing more can arrive: reception closed (`pushesClosed`), or there was no
-window at all (`pushesUntil` absent, `listened` false). Reception works on both
-platforms -- iOS over APNs and Android over FCM; a window does not open for
-every task even within one platform, so check `listened` before waiting on a
-code. `PushListResponse` also carries `pushesCount`, everything that arrived,
-while `pushes` holds the last few bodies -- `dropped` says how many were pushed
-out.
-
-A 503 on `/push/getPushes` is now repeated like a `getStatus` read: both are
-GET reads that write nothing.
-
-Upgrade with `python -m pip install --upgrade reghelp-client==1.11.0`.
-
-### 🆕 What's new in 1.10.0
-
-The Cloudflare Turnstile service is closed, and its SDK surface is removed:
-`get_turnstile_token`, `get_turnstile_status`, the `TurnstileStatusResponse`
-and `TurnstileRequest` models, and the `"turnstile"` service name in
-`wait_for_result`. The API has answered these calls with HTTP 503 since
-2025-12, so working code is not affected. Code that still references the
-removed names fails with `AttributeError` or `ImportError` after the upgrade;
-`wait_for_result(..., "turnstile")` raises `InvalidParameterError`. Delete
-those calls.
-
-Upgrade with `python -m pip install --upgrade reghelp-client==1.10.0`.
-
-### What was new in 1.9.0
-
-Status polling now survives a temporary HTTP 503. The API answers 503 with a
-`Retry-After` header when it cannot read the task store for a few seconds (for
-example while the database switches its primary node). The task itself keeps
-running, so the SDK no longer treats this as a failure:
-
-* `get_*_status` repeats the request up to `max_retries` times and waits for
-  the server's `Retry-After` (capped at 30 s); without the header it uses the
-  usual exponential back-off.
-* `wait_for_result` keeps polling through a 503 window until its own `timeout`.
-  A single poll, including its retries, never outlives that `timeout`.
-* If the status stays unavailable after all retries, `get_*_status` raises the
-  new `ServiceUnavailableError` (`status_code` 503, `retry_after` in seconds).
-  It is a subclass of `ExternalServiceError`, so existing handlers keep working.
-
-```python
-from reghelp_client import ServiceUnavailableError
-
-try:
-    status = await client.get_push_status(task.id)
-except ServiceUnavailableError as e:
-    # The status could not be read; the task is not lost. Ask again later.
-    await asyncio.sleep(e.retry_after or 2)
-```
-
-What is **not** repeated on 503: a disabled service (`ServiceDisabledError`),
-maintenance mode (`MaintenanceModeError`) and every task-creating call
-(`get_push_token`, `get_email`, …). For those a 503 does not prove the task was
-not created — retry them yourself with the same `request_id`
-(see [Paid task idempotency](#paid-task-idempotency)).
-
-Upgrade note: on `get_*_status` a 503 used to surface as `ExternalServiceError`
-with `status_code` 502. It is now `ServiceUnavailableError` with `status_code`
-503. Code that compares `status_code == 502` for this case needs a change.
-
-Upgrade with `python -m pip install --upgrade reghelp-client==1.9.0`.
-
-### What was new in 1.8.0
-
-Read available email addresses per application with `get_email_stock()`:
-
-```python
-from reghelp_client import EmailType, RegHelpClient
-
-async with RegHelpClient("YOUR_API_KEY") as client:
-    stock = await client.get_email_stock("tg", EmailType.ICLOUD)
-    print(stock.appName, stock.count, stock.updatedAt)
-```
-
-Use `tg` for Telegram, `ig` for Instagram, `wa` for WhatsApp, or another
-configured application code. Supported aliases are resolved by the API;
-`stock.appName` contains the canonical code. `EmailStockResponse` is exported
-from the package root and `updatedAt` is a timezone-aware `datetime`.
-This authenticated `GET /email/getStock` call is free: it creates no task,
-reserves no address and does not debit balance. Stock is a snapshot, refreshed
-about every 30 seconds with an API cache of 10 seconds; it does not guarantee
-that an address will still be available when you allocate it.
-A successful `count=0` means no addresses are currently available.
-Disabled services (currently Gmail) raise `ServiceDisabledError`; missing or
-stale stock raises `ExternalServiceError` (`UPSTREAM_ERROR`).
-
-Upgrade with `python -m pip install --upgrade reghelp-client==1.8.0`.
-
-### 🆕 What's new in 1.7.1
-
-* Documented the paid-task idempotency contract and safe retry pattern.
-* Exported `EmailType` from the package root, matching the public README examples.
-
-### 🆕 What's new in 1.4.0
-
-* ⚠️ **Breaking** — `get_integrity_token()` now requires a mandatory
-  `app_version_code: int` argument (the APK `versionCode` of the target
-  app). The Key API rejects Integrity requests without it since the
-  2026-05 release. The parameter is positional **after `nonce`**, so
-  callers that already use keyword-only `ref`/`webhook`/`token_type`
-  upgrade without other changes.
-* Added `IntegrityTokenType.CLASSIC` for explicit Classic-flow selection
-  (`MEETS_STRONG_INTEGRITY`, ~1-3s). Standard/Express remains
-  `IntegrityTokenType.STD` (`MEETS_DEVICE_INTEGRITY`, ~300-600ms).
-* `token_type` accepts strings (`"classic"`, `"std"`, `"standard"`,
-  `"express"`, case-insensitive) and validates them client-side.
-* `IntegrityRequest` Pydantic model gained `app_version_code` (alias
-  `appVersionCode`) with `1..2_147_483_647` range validation.
-
-### What was new in 1.3.4
-
-* Improved GitHub and PyPI package metadata for discovery: clearer English summary, expanded keywords, and updated project links.
-* Added a search-friendly README intro for Push Token API, CAPTCHA API, Play Integrity, Turnstile, reCAPTCHA Mobile, iCloud HME, Gmail OAuth, APNS, and FCM workflows.
-* Synchronized `reghelp_client.__version__` with the package version.
-
-### What was new in 1.3.3
-
-* `proxy` parameter in `get_recaptcha_mobile_token()` and `RecaptchaMobileRequest` model is now **optional** (`None` by default). Proxy parameters are only included in the request when explicitly provided.
-* Added `processing` status to `TaskStatus` enum — Recaptcha Mobile API returns this status while a task is being executed.
-
-### What was new in 1.3.1
-
-* `wait_for_result` now returns task data even when `status="error"`, so your code can decide how to handle failures.
-* All `get_*_status` methods return the full API payload instead of raising when `status="error"`.
-* `set_push_status` treats HTTP 200 responses with a valid balance as success, even if `status="error"`.
-* `get_turnstile_token` accepts new `actor` and `scope` parameters and forwards them to the API.
-
-### What was new in 1.2.4
-
-* Added support for the `submitted` task status in client models.
-* Masked `apiKey` in debug logs.
-* Preserved `task_id` across 429 retries for better diagnostics.
-* Generalized rate-limit messaging (limits are provider-controlled).
-* Updated documentation and examples (no longer read tokens from create responses).
-
-### What was new in 1.2.3
-
-* **Improved error handling for `TASK_NOT_FOUND`** – when task ID is known, it returns `TaskNotFoundError` with the specific ID; otherwise it raises a generic `RegHelpError` instead of the confusing "unknown" message.
-
-### What was new in 1.2.2
-
-* **Fixed `TaskNotFoundError`** – now shows the real task ID instead of "unknown" when a task is not found.
-* **Improved error handling** – better reporting for status methods with correct task context.
-
-### What was new in 1.2.1
-
-* **Increased proxy configuration limits** – proxy address up to 255 characters, login up to 128, password up to 256.
-* **Enhanced `ProxyConfig` validation** – improved support for long domain names and credentials.
-
-### What was new in 1.2.0
-
-* **Standard Integrity tokens** – request them via `get_integrity_token(..., token_type="std")`.
-* **`IntegrityTokenType` enum** for type-safe token selection.
-* Public exports for `AppDevice`, `IntegrityStatusResponse`, `VoipStatusResponse`, `IntegrityTokenType` from the package root.
-* `get_integrity_token()` switched to keyword-only parameters for new options while staying backward compatible.
-
-### 📦 Installation
-
-```bash
-pip install reghelp-client
-```
-
-For development:
-
-```bash
-pip install "reghelp-client[dev]"
-```
-
-### 🔧 Quick start
+Русская версия — [ниже](#русская-версия).
+
+## Contents
+
+1. [Quick start](#quick-start)
+2. [API key](#api-key)
+3. [Client setup](#client-setup)
+4. [How tasks work](#how-tasks-work)
+5. [Balance](#balance)
+6. [Push tokens](#push-tokens)
+7. [Notifications received on a token](#notifications-received-on-a-token)
+8. [VoIP push tokens](#voip-push-tokens)
+9. [Email](#email)
+10. [Play Integrity](#play-integrity)
+11. [Android Key Attestation](#android-key-attestation)
+12. [reCAPTCHA Mobile](#recaptcha-mobile)
+13. [Provider registrar API](#provider-registrar-api)
+14. [Webhooks](#webhooks)
+15. [Safe retries of paid requests](#safe-retries-of-paid-requests)
+16. [Automatic retries](#automatic-retries)
+17. [Errors](#errors)
+18. [Logging](#logging)
+
+## Quick start
 
 ```python
 import asyncio
+import os
 from uuid import uuid4
-from reghelp_client import RegHelpClient, AppDevice, EmailType
 
-async def main():
-    async with RegHelpClient("your_api_key") as client:
-        # Check balance
+from reghelp_client import AppDevice, RegHelpClient
+
+
+async def main() -> None:
+    async with RegHelpClient(os.environ["REGHELP_API_KEY"]) as client:
         balance = await client.get_balance()
         print(f"Balance: {balance.balance} {balance.currency}")
-        
-        # Get Telegram iOS push token
+
         task = await client.get_push_token(
             app_name="tgiOS",
             app_device=AppDevice.IOS,
             request_id=str(uuid4()),
         )
-        print(f"Task created: {task.id}")
-        
-        # Wait for result
         result = await client.wait_for_result(task.id, "push")
-        print(f"Push token: {result.token}")
+        if result.status == "done":
+            print(f"Push token: {result.token}")
+        else:
+            print(f"Task failed: {result.message}")
 
-if __name__ == "__main__":
-    asyncio.run(main())
+
+asyncio.run(main())
 ```
 
----
+## API key
 
-# RU Русская версия
+Sign up at [reghelp.net](https://reghelp.net), top up the balance and copy the
+API key from your dashboard. Every request carries it as the `apiKey` query
+parameter; the client adds it for you.
 
-Современная асинхронная Python библиотека для работы с REGHelp Key API. Поддерживает все сервисы: Push tokens, Email, Integrity, VoIP Push, Recaptcha Mobile.
+The client does not read environment variables. Keep the key out of your code
+and pass it in yourself, for example from `os.environ["REGHELP_API_KEY"]`.
 
-## 🚀 Возможности
-
-- **Асинхронность**: Полная поддержка async/await
-- **Типизация**: Полная типизация с Pydantic моделями
-- **Retry логика**: Автоматические повторы с exponential backoff; опрос статуса переживает временный HTTP 503 и учитывает `Retry-After`
-- **Rate limiting**: Умная обработка rate limits (динамические лимиты провайдера)
-- **Context manager**: Поддержка async context manager
-- **Webhook support**: Поддержка webhook уведомлений
-- **Comprehensive error handling**: Детальная обработка всех ошибок API
-- **Идемпотентные списания**: `request_id` защищает платную задачу от повторной оплаты
-
-### Идемпотентность платных задач
-
-Все методы создания платных задач принимают `request_id`. SDK передаёт его в
-заголовке `Idempotency-Key`: повтор того же намерения возвращает исходную задачу
-и не создаёт второе списание.
-
-```python
-from uuid import uuid4
-
-intent_id = str(uuid4())
-
-try:
-    task = await client.get_push_token(
-        app_name="tgiOS",
-        app_device=AppDevice.IOS,
-        request_id=intent_id,
-    )
-except NetworkError:
-    # Первый запрос мог успеть сохраниться до обрыва соединения.
-    # Повторяем с тем же идентификатором логической операции.
-    task = await client.get_push_token(
-        app_name="tgiOS",
-        app_device=AppDevice.IOS,
-        request_id=intent_id,
-    )
-```
-
-Без `request_id` SDK сам создаёт UUID и сохраняет его во всех встроенных
-повторах после 429/timeout/network error. Если ваш код повторяет весь вызов
-метода после потерянного ответа, сохраните и передайте исходный `request_id`.
-Один ключ с другими параметрами будет отклонён.
-
-Контракт действует для `get_push_token`, `get_voip_token`, `get_email`,
-`get_integrity_token`, `get_attestation_token` и
-`get_recaptcha_mobile_token`.
-
-### 🆕 Что нового в 1.11.3
-
-Приём работает и на Android: уведомление Telegram, пришедшее на выданный
-FCM-токен, читается через `get_pushes()` ровно так же, как на iOS. Отличий
-два, и теперь они описаны везде в документации.
-
-Тело читаемо только тогда, когда токен зарегистрирован без секрета. У
-`account.registerDevice` есть поле `secret`, и с 256-байтным ключом — а для FCM
-(`token_type=2`) и VoIP (`token_type=9`) он обязателен и всегда есть у
-официальных клиентов — Telegram шифрует тело: шифртекст приходит в
-`payload["p"]`, рядом с тем, что добавляет сам транспорт (на FCM
-`google.c.sender.id`). Ключа у нас нет и расшифровать за вас мы не можем, так
-что на Android ждите шифртекст, если только не зарегистрировали токен сами и
-без секрета.
-
-`pushType` — поле APNs: на Android оно пустое, потому что в FCM такого поля
-нет, а `messageId` шестнадцатеричный только на APNs.
-
-Обновление: `python -m pip install --upgrade reghelp-client==1.11.3`.
-
-### 🆕 Что нового в 1.11.0
-
-Уведомления, принятые на выданный push-токен, читаются методами `get_pushes()`
-и `wait_for_push()`. После выдачи токена воркер какое-то время держит его
-сессию с APNs или FCM и сохраняет всё, что на токен приходит, — например код
-подтверждения Telegram. Бесплатно: оплачен сам токен, а чтение тел не меняет
-статус задачи, не списывает и не возвращает деньги.
-
-```python
-received = await client.wait_for_push(task.id, timeout=90)
-
-if not received.listened:
-    print("приёма по этой задаче не было: окна нет")
-elif received.pushes:
-    first = received.pushes[0]
-    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
-else:
-    print(f"приём закончился: {received.pushesClosed}")
-```
-
-`wait_for_push` возвращает управление сразу, как только читать есть что либо
-ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
-(`pushesUntil` отсутствует, `listened` ложно). Приём работает на обеих
-платформах — на iOS через APNs и на Android через FCM; окно открывается не на
-каждой задаче и внутри одной платформы, поэтому проверяйте `listened`, прежде
-чем ждать код. В
-`PushListResponse` есть и `pushesCount` — сколько уведомлений пришло всего,
-тогда как `pushes` держит последние тела; `dropped` говорит, сколько вытеснено.
-
-HTTP 503 на `/push/getPushes` теперь повторяется так же, как на `getStatus`:
-оба — GET-чтения, которые ничего не пишут.
-
-Обновление: `python -m pip install --upgrade reghelp-client==1.11.0`.
-
-### 🆕 Что нового в 1.10.0
-
-Сервис Cloudflare Turnstile закрыт, его методы удалены из SDK:
-`get_turnstile_token`, `get_turnstile_status`, модели
-`TurnstileStatusResponse` и `TurnstileRequest`, имя сервиса `"turnstile"` в
-`wait_for_result`. API отвечал на эти вызовы HTTP 503 с декабря 2025 года,
-поэтому работающий код обновление не затронет. Код, который всё ещё
-обращается к удалённым именам, после обновления упадёт с `AttributeError` или
-`ImportError`; `wait_for_result(..., "turnstile")` бросит
-`InvalidParameterError`. Уберите эти вызовы.
-
-Обновление: `python -m pip install --upgrade reghelp-client==1.10.0`.
-
-### Что было нового в 1.9.0
-
-Опрос статуса переживает временный HTTP 503. API отвечает 503 с заголовком
-`Retry-After`, когда несколько секунд не может прочитать хранилище задач
-(например, пока база переключает главный узел). Сама задача при этом
-продолжает выполняться, поэтому SDK больше не считает это отказом:
-
-* `get_*_status` повторяет запрос до `max_retries` раз и ждёт столько, сколько
-  сервер указал в `Retry-After` (не больше 30 секунд); без заголовка —
-  обычная растущая задержка.
-* `wait_for_result` продолжает опрос во время 503 до своего `timeout`. Один
-  опрос вместе с повторами не выходит за этот `timeout`.
-* Если статус остаётся недоступным после всех повторов, `get_*_status`
-  бросает новое исключение `ServiceUnavailableError` (`status_code` 503,
-  `retry_after` в секундах). Это наследник `ExternalServiceError`, старые
-  обработчики продолжают работать.
-
-Не повторяются при 503: отключённый сервис (`ServiceDisabledError`), режим
-обслуживания (`MaintenanceModeError`) и все запросы, создающие задачу
-(`get_push_token`, `get_email` и другие). Для них 503 не доказывает, что задача
-не создана — повторяйте их сами с тем же `request_id`
-(см. «Идемпотентность платных задач»).
-
-При обновлении: раньше 503 на `get_*_status` приходил как
-`ExternalServiceError` с `status_code` 502, теперь это
-`ServiceUnavailableError` с `status_code` 503. Код, который для этого случая
-сравнивает `status_code == 502`, нужно поправить.
-
-Обновление: `python -m pip install --upgrade reghelp-client==1.9.0`.
-
-### Что было нового в 1.8.0
-
-`await client.get_email_stock("tg", EmailType.ICLOUD)` возвращает
-`EmailStockResponse` с полями `service`, `appName`, `count`, `updatedAt`, `status`.
-Коды приложений: Telegram — `tg`, Instagram — `ig`, WhatsApp — `wa`.
-Запрос бесплатный, не создаёт задачу и не резервирует адрес. `count=0` —
-корректный остаток; отключённый Gmail возвращает `ServiceDisabledError`,
-недоступные или устаревшие данные — `ExternalServiceError`, а не ноль.
-`updatedAt` содержит время наблюдения в UTC. Обновление остатков — примерно
-раз в 30 секунд, кеш API — 10 секунд. Остаток не гарантирует последующую выдачу.
-
-Обновление: `python -m pip install --upgrade reghelp-client==1.8.0`.
-
-### 🆕 Что нового в 1.7.1
-
-* Добавлена документация безопасного повтора платных запросов через `request_id`.
-* `EmailType` экспортируется из корня пакета, как показано в примерах README.
-
-### 🆕 Что нового в 1.3.4
-
-* Улучшены метаданные пакета для GitHub и PyPI: англоязычный summary, расширенные keywords и актуальные ссылки проекта.
-* Добавлен SEO-friendly верх README для Push Token API, CAPTCHA API, Play Integrity, Turnstile, reCAPTCHA Mobile, iCloud HME, Gmail OAuth, APNS и FCM.
-* Версия `reghelp_client.__version__` синхронизирована с версией пакета.
-
-### Что нового в 1.3.3
-
-* Параметр `proxy` в `get_recaptcha_mobile_token()` и модели `RecaptchaMobileRequest` стал **необязательным** (по умолчанию `None`). Прокси-параметры добавляются в запрос только при явной передаче.
-* Добавлен статус `processing` в перечисление `TaskStatus` — API Recaptcha Mobile возвращает этот статус в процессе выполнения задачи.
-
-### Что было нового в 1.3.1
-
-* `wait_for_result` возвращает объект статуса даже при `status="error"`, позволяя клиентскому коду принять решение самостоятельно.
-* Методы `get_*_status` больше не выбрасывают исключение при `status="error"`, а отдают полный ответ API.
-* `set_push_status` учитывает ответы с корректным балансом при HTTP 200, даже если `status="error"`.
-* `get_turnstile_token` поддерживает параметры `actor` и `scope` (прокидываются в API).
-
-### Что было нового в 1.2.4
-
-* Поддержан новый статус задач `submitted` в `TaskStatus`.
-* Добавлено маскирование `apiKey` в debug-логах.
-* Ретраи при `429` сохраняют `task_id` для диагностики.
-* Обновлена документация, примеры и сообщения `RateLimitError`.
-
-### Что было нового в 1.2.3
-
-* Улучшена обработка ошибки `TASK_NOT_FOUND`.
-
-### Что было нового в 1.2.1
-
-* **Увеличенные лимиты для прокси конфигурации** — адрес прокси теперь может содержать до 255 символов, логин до 128 символов, а пароль до 256 символов.
-* **Улучшенная валидация ProxyConfig** — расширенная поддержка длинных доменных имен и данных аутентификации.
-
-### Что было нового в 1.2.0
-
-* **Стандартные Integrity-токены** — используйте параметр `token_type="std"` в методе `get_integrity_token()`.
-* Новый перечислитель **IntegrityTokenType** для строгой типизации.
-* Экспорт `AppDevice`, `IntegrityStatusResponse`, `VoipStatusResponse`, `IntegrityTokenType` из корневого пакета.
-* Сигнатура `get_integrity_token()` использует keyword-only параметры для новых опций, сохраняя совместимость с существующим кодом.
-
-## 📦 Установка
-
-```bash
-pip install reghelp-client
-```
-
-Или для разработки:
-
-```bash
-pip install reghelp-client[dev]
-```
-
-## 🔧 Быстрый старт
-
-```python
-import asyncio
-from uuid import uuid4
-from reghelp_client import RegHelpClient, AppDevice, EmailType
-
-async def main():
-    async with RegHelpClient("your_api_key") as client:
-        # Проверить баланс
-        balance = await client.get_balance()
-        print(f"Баланс: {balance.balance} {balance.currency}")
-        
-        # Получить push токен для Telegram iOS
-        task = await client.get_push_token(
-            app_name="tgiOS",
-            app_device=AppDevice.IOS,
-            request_id=str(uuid4()),
-        )
-        print(f"Задача создана: {task.id}")
-        
-        # Ждать результат
-        result = await client.wait_for_result(task.id, "push")
-        print(f"Push токен: {result.token}")
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
-
-## 📚 Документация API
-
-### Инициализация клиента
+## Client setup
 
 ```python
 from reghelp_client import RegHelpClient
 
-# Базовое использование
-client = RegHelpClient("your_api_key")
-
-# С кастомными настройками
 client = RegHelpClient(
     api_key="your_api_key",
-    base_url="https://api.reghelp.net",
-    timeout=30.0,
-    max_retries=3,
-    retry_delay=1.0
+    base_url="https://api.reghelp.net",  # default
+    timeout=30.0,       # seconds per HTTP request, default 30
+    max_retries=3,      # automatic retries, default 3
+    retry_delay=1.0,    # base delay in seconds, doubled on every retry
+    http_client=None,   # your own httpx.AsyncClient, optional
 )
-
-# Использование как context manager (рекомендуется)
-async with RegHelpClient("your_api_key") as client:
-    # Ваш код здесь
-    pass
 ```
 
-### 📱 Push Tokens
+Use the client as an async context manager, or call `await client.close()`
+when you are done. A client created with your own `http_client` leaves that
+client open: closing it is up to you.
 
-#### Получение push токена
+`await client.health_check()` returns `True` when the API answers `GET /health`
+with HTTP 200. It needs no API key and never raises.
+
+## How tasks work
+
+Every paid service works the same way:
+
+1. A `get_*_token` / `get_email` call creates a task and returns its `id`,
+   the `price` and your remaining `balance`.
+2. You read the result with the matching `get_*_status(task_id)` call, wait for
+   it with `wait_for_result(task_id, service)`, or receive a
+   [webhook](#webhooks).
+
+Task statuses (`TaskStatus`): `wait`, `pending`, `submitted`, `running`,
+`processing`, `done`, `error`. Only `done` and `error` are final.
+
+A status call returns the response as is, even when `status` is `error`: check
+`status` and read `message` for the reason. It raises only when the request
+itself fails (see [Errors](#errors)).
+
+```python
+result = await client.wait_for_result(
+    task_id=task.id,
+    service="push",    # push, voip, email, integrity, attestation, recaptcha
+    timeout=180.0,     # default 180 s
+    poll_interval=2.0, # default 2 s
+)
+```
+
+`wait_for_result` returns once the task reaches `done` or `error`. When
+`timeout` runs out first it raises `reghelp_client.exceptions.TimeoutError`;
+the task keeps running, and you can read it later with `get_*_status`.
+
+## Balance
+
+```python
+balance = await client.get_balance()
+print(balance.balance, balance.currency)
+```
+
+## Push tokens
 
 ```python
 from reghelp_client import AppDevice
 
-# Для Telegram iOS
 task = await client.get_push_token(
     app_name="tgiOS",
     app_device=AppDevice.IOS,
-    app_version="10.9.2",
-    app_build="25345",
-    ref="my_ref_tag",
-    request_id="stable-client-operation-id",
+    app_version="10.9.2",   # optional
+    app_build="25345",      # optional
+    ref="my_ref_tag",       # optional
+    webhook="https://example.com/reghelp-webhook",  # optional
+    request_id="stable-operation-id",               # optional
 )
 
-# Для Telegram Android
-task = await client.get_push_token(
-    app_name="tg",
-    app_device=AppDevice.ANDROID
-)
-
-# Проверить статус
 status = await client.get_push_status(task.id)
 if status.status == "done":
-    print(f"Токен: {status.token}")
+    print(status.token)
 ```
 
-#### Поддерживаемые приложения
-
-| Platform | app_name | Bundle ID |
-|----------|----------|-----------|
+| Platform | `app_name` | Application |
+|----------|------------|-------------|
 | Android | `tg` | `org.telegram.messenger` |
 | Android | `tg_beta` | `org.telegram.messenger.beta` |
 | Android | `tg_web` | `org.telegram.messenger.web` |
 | Android | `tg_x` | `org.thunderdog.challegram` |
 | iOS | `tgiOS` | `ph.telegra.Telegraph` |
 
-#### Принятые на токен уведомления
-
-После выдачи токена воркер какое-то время держит его сессию с APNs или FCM и
-сохраняет всё, что на токен приходит, — например код подтверждения Telegram.
-Читается отдельным адресом и ничего не стоит: оплачен сам токен.
+### Reporting a token that did not work
 
 ```python
-# Дождаться первого уведомления или конца приёма
+from reghelp_client.models import PushStatusType
+
+accepted = await client.set_push_status(
+    task_id=task.id,
+    phone_number="+15551234567",   # E.164
+    status=PushStatusType.NOSMS,   # NOSMS, FLOOD, BANNED, TWO_FA ("2FA")
+)
+```
+
+The report goes to `/push/setStatus` and is used for refunds under the service
+rules. The method returns `True` when the API accepted it.
+
+## Notifications received on a token
+
+After a push token is issued, notifications sent to it are collected for a
+limited time and can be read back, for example a Telegram verification code.
+Reading them is free: the token is the paid result, and these calls never
+change the task, charge or refund. They work with tasks from both
+`get_push_token` and `get_voip_token`.
+
+```python
 received = await client.wait_for_push(task.id, timeout=90)
 
 if not received.listened:
-    print("приёма по этой задаче не было: окна нет")
+    print("no reception for this task")
 elif received.pushes:
     first = received.pushes[0]
-    print(f"{first.receivedAt} type={first.pushType}: {first.payload}")
-    if received.dropped:
-        print(f"ещё {received.dropped} тел вытеснено, всего {received.pushesCount}")
+    print(first.receivedAt, first.pushType, first.payload)
 else:
-    print(f"приём закончился: {received.pushesClosed}")
+    print(f"reception ended: {received.pushesClosed}")
 
-# Или один снимок без ожидания
-snapshot = await client.get_pushes(task.id)
+snapshot = await client.get_pushes(task.id)   # one read, no waiting
 ```
 
-`wait_for_push` возвращает управление сразу, как только читать есть что либо
-ждать больше нечего: приём закрыт (`pushesClosed`) или окна не было вовсе
-(`pushesUntil` отсутствует, `listened` ложно). Приём работает на обеих
-платформах — на iOS через APNs и на Android через FCM; окно открывается не на
-каждой задаче и внутри одной платформы, поэтому проверяйте `listened`, прежде
-чем ждать код. Чтение не меняет статус задачи, не списывает и не возвращает
-деньги.
+`get_pushes` calls `GET /push/getPushes` and returns `PushListResponse`:
 
-Открытым текстом или шифртекстом — решает ваша регистрация устройства. У
-`account.registerDevice` есть поле `secret`: без него (так можно для обычного
-APNs, `token_type=1`) Telegram шлёт уведомление открытым текстом и код лежит в
-`aps.alert`; с 256-байтным ключом — а для FCM (`token_type=2`) и VoIP
-(`token_type=9`) он обязателен — Telegram шифрует тело: шифртекст приходит в
-поле `p`, и прочитать его может только владелец ключа. Ключа у нас нет,
-расшифровать за вас мы не можем. На Android ключ обязателен, поэтому шифрованное
-тело там обычный случай, а `pushType` пуст: в FCM такого поля нет.
+| Field | Meaning |
+|-------|---------|
+| `id`, `status` | Task id and task status. |
+| `pushes` | Up to 8 most recent notifications, in arrival order (`ReceivedPush`). |
+| `pushesCount` | How many arrived in total, including bodies no longer stored. |
+| `pushesUntil` | End of reception, UTC. Absent when this task has no reception. |
+| `pushesClosed` | Set once reception has ended. `window` means its time ran out; any other code means it stopped earlier. |
 
-Полное описание адреса, поля ответа и коды остановки —
-<https://reghelp.net/api-docs#push-getpushes>.
+Helpers: `listened` is `pushesUntil is not None`, `finished` is
+`pushesClosed is not None`, `dropped` is `pushesCount - len(pushes)`.
 
-#### Отметка неуспешного токена
+`ReceivedPush` fields: `receivedAt` (UTC), `pushType` (APNs notification type,
+empty on Android), `messageId` (hex on APNs), `payload` (the body as delivered;
+`{"raw": "<base64>"}` when the body is not a JSON object).
+
+Reception is not opened for every task. When `pushesUntil` is absent, nothing
+will arrive for this task: that is a normal answer, not an error, so check
+`listened` before waiting for a code.
+
+`wait_for_push` (defaults: `timeout=90`, `poll_interval=2`) returns as soon as
+a notification is stored, reception has ended, or the task has no reception.
+If reception is still open and empty when `timeout` runs out, it raises
+`reghelp_client.exceptions.TimeoutError`.
+
+Whether the body is readable depends on how the token was registered with
+Telegram. `account.registerDevice` takes a `secret`. Without it, which plain
+APNs (`token_type=1`) allows, Telegram sends the alert in the clear and the code
+is in `payload["aps"]["alert"]`. With a 256-byte key, which FCM (`token_type=2`)
+and VoIP (`token_type=9`) require and official clients always set, Telegram
+encrypts the body: the ciphertext is in `payload["p"]`, next to fields the
+transport adds itself (`google.c.sender.id` on FCM). REGHelp does not have your
+key and cannot decrypt it. On Android an encrypted body is therefore the normal
+case.
+
+## VoIP push tokens
 
 ```python
-from reghelp_client import PushStatusType
-
-# Если токен оказался неработающим
-await client.set_push_status(
-    task_id="task_id",
-    phone_number="+15551234567",
-    status=PushStatusType.NOSMS
+task = await client.get_voip_token(
+    app_name="tgiOS",
+    ref="voip_ref",       # optional
+    webhook=None,         # optional
+    request_id=None,      # optional
 )
+result = await client.wait_for_result(task.id, "voip")
+print(result.token)
 ```
 
-### 📧 Email Service
+## Email
 
 ```python
-from reghelp_client import EmailType
+from reghelp_client import AppDevice, EmailType
 
-# Получить временный email
+stock = await client.get_email_stock("tg", EmailType.ICLOUD)
+print(stock.appName, stock.count, stock.updatedAt)
+
 email_task = await client.get_email(
     app_name="tg",
     app_device=AppDevice.IOS,
-    phone="+15551234567",
-    email_type=EmailType.ICLOUD,
-    request_id="stable-client-operation-id",
+    phone="+15551234567",          # E.164
+    email_type=EmailType.ICLOUD,   # ICLOUD or GMAIL
+    request_id="stable-operation-id",
 )
+print(email_task.email)
 
-print(f"Email: {email_task.email}")
-
-# Ждать код подтверждения
 email_status = await client.wait_for_result(email_task.id, "email")
-print(f"Код: {email_status.code}")
+print(email_status.code)
 ```
 
-### 🔒 Integrity Service
+`get_email_stock` (`GET /email/getStock`) is free: it creates no task, reserves
+no address and does not touch the balance. `count` is the number of addresses
+available at `updatedAt` (UTC); `count=0` is a valid answer. Stock is not a
+reservation, so the address may be gone by the time you call `get_email`.
+Application codes: `tg` (Telegram), `ig` (Instagram), `wa` (WhatsApp);
+`stock.appName` returns the canonical code. A disabled email type raises
+`ServiceDisabledError`; when the stock cannot be read the call raises
+`ExternalServiceError`.
+
+`EmailGetResponse` carries `id`, `email`, `service`, `product`, `price`,
+`balance`. `EmailStatusResponse` adds `email` and `code` to the task status.
+
+## Play Integrity
 
 ```python
 import base64
 from reghelp_client import AppDevice, IntegrityTokenType
 
-# Сгенерируйте URL-safe Base64 nonce (16-500 символов)
-nonce = base64.urlsafe_b64encode(b"your_nonce_data").decode()
+nonce = base64.urlsafe_b64encode(b"your-nonce-bytes").decode()  # 16-500 chars
 
-# Classic flow — MEETS_STRONG_INTEGRITY (~1-3s).
-# Передача app_version_code (APK versionCode) обязательна с 1.4.0.
-integrity_task = await client.get_integrity_token(
+task = await client.get_integrity_token(
     app_name="tg",
     app_device=AppDevice.ANDROID,
     nonce=nonce,
-    app_version_code=12345,  # versionCode целевого APK
-    request_id="stable-client-operation-id",
+    app_version_code=12345,                 # required: versionCode of the target APK
+    token_type=IntegrityTokenType.STD,      # optional, see below
+    request_id="stable-operation-id",
 )
-
-result = await client.wait_for_result(integrity_task.id, "integrity")
-print(f"Integrity token: {result.token}")
-
-# Standard/Express flow — MEETS_DEVICE_INTEGRITY (~300-600ms).
-fast_task = await client.get_integrity_token(
-    app_name="tg",
-    app_device=AppDevice.ANDROID,
-    nonce=nonce,
-    app_version_code=12345,
-    token_type=IntegrityTokenType.STD,  # или строкой "std"
-)
+result = await client.wait_for_result(task.id, "integrity")
+print(result.token)
 ```
 
-Узнать актуальный `versionCode` целевого APK можно командой
-`aapt dump badging <apk> | grep versionCode` или в Play Console.
-Список поддерживаемых приложений и их `cloudProjectNumber` —
-<https://reghelp.net/en/api-docs/>.
+* `app_version_code` is required, an integer from 1 to 2 147 483 647. Read it
+  with `aapt dump badging <apk> | grep versionCode` or in Play Console.
+* `token_type`: omit it or pass `IntegrityTokenType.CLASSIC` for a classic
+  Play Integrity request; pass `IntegrityTokenType.STD` (or `"std"`,
+  `"standard"`, `"express"`) for a standard request. Other values raise
+  `InvalidParameterError` before anything is sent.
 
-### 🤖 Recaptcha Mobile
+Supported applications and their `cloudProjectNumber` are listed at
+<https://reghelp.net/api-docs>.
+
+## Android Key Attestation
 
 ```python
-from reghelp_client import ProxyConfig, ProxyType
+task = await client.get_attestation_token(
+    authkey="<challenge from Google>",   # required, hex or base64, 4-512 chars
+    package_name=None,                   # optional
+    apk_version_code=None,               # optional, 1..2147483647
+    apk_signature_sha256=None,           # optional, 32-byte hex
+    verified_boot_key=None,              # optional, 32-byte hex
+    verified_boot_hash=None,             # optional, 32-byte hex
+    enc=None,                            # optional base64 payload to sign
+    request_id="stable-operation-id",
+)
+result = await client.wait_for_result(task.id, "attestation")
+```
 
-# Решить recaptcha без прокси (proxy необязателен)
-recaptcha_task = await client.get_recaptcha_mobile_token(
+Only `authkey` is required; omitted fields are filled in by the API. When the
+task is `done`, `AttestationStatusResponse` carries:
+
+* `authorization` — the X.509 certificate chain, base64 of the concatenated DER;
+* `leafPrivateKeyB64` — the leaf private key, base64 PKCS#8;
+* `sign` — a base64 ECDSA signature of `enc` with the leaf key, when `enc` was sent.
+
+`keyboxDeviceId` is always `None` here and is kept for compatibility.
+
+## reCAPTCHA Mobile
+
+```python
+from reghelp_client import AppDevice, ProxyConfig, ProxyType
+
+task = await client.get_recaptcha_mobile_token(
     app_name="org.telegram.messenger",
     app_device=AppDevice.ANDROID,
-    app_key="6Lc-recaptcha-site-key",
+    app_key="6Lc-your-site-key",
     app_action="login",
-    request_id="stable-client-operation-id",
+    proxy=ProxyConfig(            # optional
+        type=ProxyType.HTTP,      # HTTP, HTTPS, SOCKS4, SOCKS5
+        address="proxy.example.com",
+        port=8080,
+        login="user",             # optional
+        password="secret",        # optional, up to 128 characters
+    ),
+    request_id="stable-operation-id",
 )
-
-# Или с прокси (поддерживает длинные значения)
-proxy = ProxyConfig(
-    type=ProxyType.HTTP,
-    address="very-long-proxy-domain-name.example.com",  # до 255 символов
-    port=8080,
-    login="very_long_username_up_to_128_chars",  # до 128 символов
-    password="very_long_password_up_to_256_characters"  # до 256 символов
-)
-
-recaptcha_task = await client.get_recaptcha_mobile_token(
-    app_name="org.telegram.messenger",
-    app_device=AppDevice.ANDROID,
-    app_key="6Lc-recaptcha-site-key",
-    app_action="login",
-    proxy=proxy,
-)
-
-# Ждать результат
-result = await client.wait_for_result(recaptcha_task.id, "recaptcha")
-print(f"Recaptcha токен: {result.token}")
+result = await client.wait_for_result(task.id, "recaptcha")
+print(result.token)
 ```
 
-### 📞 VoIP Push
+## Provider registrar API
+
+The registrar API ties several artifacts to one session that you own: a device
+profile, Play Integrity tokens and Key Attestation chains. You choose the
+`registrar_session_id` (6–160 characters); every call with that id works on the
+same binding. `provider` names the provider namespace, for example `whatsapp`.
 
 ```python
-# Получить VoIP push токен
-voip_task = await client.get_voip_token(
-    app_name="tgiOS",
-    ref="voip_ref"
+params = await client.get_provider_app_params("whatsapp", "wa")
+print(params.versionCode, params.versionName)
+
+binding = await client.start_registrar(
+    "whatsapp", "my-session-0001", "wa", params.versionCode,
+    request_id="stable-operation-id",
 )
+print(binding.status, binding.profile_id, binding.device_profile)
 
-# Ждать результат
-result = await client.wait_for_result(voip_task.id, "voip")
-print(f"VoIP токен: {result.token}")
-```
+task = await client.get_bound_integrity_token(
+    "whatsapp", "my-session-0001", "wa", nonce, params.versionCode,
+    token_type="std",
+)
+integrity = await client.get_bound_integrity_status("whatsapp", task.id, "my-session-0001")
 
-### 🔄 Автоматическое ожидание результата
-
-```python
-# Автоматически ждать выполнения задачи
-result = await client.wait_for_result(
-    task_id="task_id",
-    service="push",  # push, email, integrity, recaptcha, voip
-    timeout=180.0,   # максимальное время ожидания
-    poll_interval=2.0  # интервал между проверками
+att_task = await client.get_bound_attestation_token(
+    "whatsapp", "my-session-0001", authkey, "wa", params.versionCode,
+    apk_signature_sha256="<32-byte hex>",
+    enc=None,
+)
+attestation = await client.get_bound_attestation_status(
+    "whatsapp", att_task.id, "my-session-0001"
 )
 ```
 
-Временный HTTP 503 от API ожидание не прерывает: опрос продолжается до
-`timeout`. По истечении `timeout` бросается `TimeoutError` из
-`reghelp_client.exceptions`; если последним ответом был 503, он лежит в
-`__cause__`.
+| Method | Endpoint | Returns |
+|--------|----------|---------|
+| `get_provider_app_params(provider, app_name)` | `/{provider}/appParams` | `AppParamsResponse` |
+| `start_registrar(provider, session, app_name, app_version_code, *, request_id)` | `/{provider}/registrar/start` | `RegistrarBindingResponse` |
+| `get_registrar_binding(provider, session)` | `/{provider}/registrar/getBinding` | `RegistrarBindingResponse` |
+| `get_bound_integrity_token(provider, session, app_name, nonce, app_version_code, *, token_type, request_id)` | `/{provider}/integrity/getToken` | `BoundArtifactTaskResponse` |
+| `get_bound_integrity_status(provider, task_id, session)` | `/{provider}/integrity/getStatus` | `BoundIntegrityStatusResponse` |
+| `get_bound_attestation_token(provider, session, authkey, app_name, app_version_code, apk_signature_sha256, *, enc, request_id)` | `/{provider}/attestation/getToken` | `BoundArtifactTaskResponse` |
+| `get_bound_attestation_status(provider, task_id, session)` | `/{provider}/attestation/getStatus` | `BoundAttestationStatusResponse` |
 
-### 🪝 Webhook поддержка
+* `AppParamsResponse`: `app`, `versionCode` and `versionName` of the current
+  application build, `params` (application parameters, pass them on as they
+  are), `nativeFieldsStale` (`True` when part of `params` still matches an
+  older build, `nativeFieldsVersionCode`).
+* `start_registrar` is idempotent: repeating it for the same session returns
+  the same binding. `RegistrarBindingResponse` carries `status`, `provider`,
+  `appName`, `registrarSessionId`, `profile_id`, `device_profile` (device and
+  build properties), `message`, `detail`.
+* `get_registrar_binding` for an unknown session returns `status ==
+  "not_found"` instead of raising.
+* Bound status calls return the response as is, including `error`, `reason`,
+  `message` and `detail` when the task failed.
+* `BoundAttestationStatusResponse.keyboxDeviceId` is an opaque `kb_<hex>` id of
+  the attestation key bound to the session: stable while the binding keeps that
+  key, empty when none is bound. `rebind_required` (`rebindRequired` in older
+  responses) set to `True` means that key is no longer available: the next
+  attestation task in the session gets a new key and a different
+  `keyboxDeviceId`.
+* `provider` must match `^[a-z][a-z0-9_-]{0,63}$`, and session ids, app names
+  and nonces must not be empty; `app_version_code` must be 1..2147483647.
+  Invalid values raise `InvalidParameterError` before anything is sent.
+
+## Webhooks
+
+Pass `webhook="https://..."` to any task-creating method. When the task
+finishes, the API sends a `POST` with a JSON body carrying the task `id` and
+`status` to that URL. Treat it as a signal and read the full result with the
+matching `get_*_status` call. The URL must be reachable from the internet:
+`localhost` and private addresses are not called.
+
+## Safe retries of paid requests
+
+Every task-creating method accepts `request_id`. The client sends it as the
+`Idempotency-Key` header: a repeat with the same key and the same parameters
+returns the original task instead of creating and charging a second one. The
+same key with different parameters is rejected.
 
 ```python
-# Создать задачу с webhook
-task = await client.get_push_token(
-    app_name="tgiOS",
-    app_device=AppDevice.IOS,
-    webhook="https://yourapp.com/webhook"
-)
+from uuid import uuid4
+from reghelp_client.exceptions import NetworkError
 
-# Когда задача завершится, на указанный URL придет POST запрос
-# с JSON данными аналогичными ответу get_status
-```
-
-## 🚨 Обработка ошибок
-
-```python
-from reghelp_client import (
-    RegHelpError,
-    RateLimitError,
-    ServiceUnavailableError,
-    UnauthorizedError,
-    TaskNotFoundError,
-    NetworkError
-)
-
+intent_id = str(uuid4())
 try:
-    task = await client.get_push_token("tgiOS", AppDevice.IOS)
-except RateLimitError:
-    print("Превышен лимит запросов")
-except UnauthorizedError:
-    print("Неверный API ключ")
-except TaskNotFoundError as e:
-    print(f"Задача не найдена: {e.task_id}")
-except NetworkError as e:
-    print(f"Сетевая ошибка: {e}")
-except RegHelpError as e:
-    print(f"API ошибка: {e}")
-
-# Чтение статуса: 503 означает «статус временно не прочитать», задача не потеряна
-try:
-    status = await client.get_push_status(task.id)
-except ServiceUnavailableError as e:
-    await asyncio.sleep(e.retry_after or 2)  # и спросить ещё раз
+    task = await client.get_push_token("tgiOS", AppDevice.IOS, request_id=intent_id)
+except NetworkError:
+    # The first request may have been accepted before the connection dropped.
+    task = await client.get_push_token("tgiOS", AppDevice.IOS, request_id=intent_id)
 ```
 
-`ServiceUnavailableError` — наследник `ExternalServiceError`, поэтому ловите
-его раньше, если эти случаи нужно различать.
+Without `request_id` the client generates one key per call and keeps it for
+its own automatic retries. If your code repeats the whole call after losing a
+response, pass the original `request_id` yourself.
 
-## ⚙️ Конфигурация
+Applies to `get_push_token`, `get_voip_token`, `get_email`,
+`get_integrity_token`, `get_attestation_token`, `get_recaptcha_mobile_token`,
+`start_registrar`, `get_bound_integrity_token` and
+`get_bound_attestation_token`.
 
-### Логирование
+## Automatic retries
 
-```python
-import logging
+The client repeats a request up to `max_retries` times, waiting
+`retry_delay * 2**attempt` seconds, when:
 
-# Включить debug логи
-logging.basicConfig(level=logging.DEBUG)
-logger = logging.getLogger("reghelp_client")
-```
+* the API answers HTTP 429;
+* the request times out;
+* the connection fails.
 
-### Кастомный HTTP клиент
+Task-creating requests keep their `Idempotency-Key` on every retry, so a retry
+never charges twice.
 
-```python
-import httpx
+HTTP 503 is repeated only on reads that change nothing: `get_*_status` and
+`get_pushes`. The client waits for the `Retry-After` value when the API sends
+one (at most 30 s). A disabled service (`SERVICE_DISABLED`) and maintenance mode
+(`MAINTENANCE_MODE`) are not repeated. `wait_for_result` and `wait_for_push`
+keep polling through a temporary 503 until their own `timeout`.
 
-# Использовать свой HTTP клиент
-custom_client = httpx.AsyncClient(
-    timeout=60.0,
-    verify=False  # отключить SSL проверку (не рекомендуется)
-)
+When all retries are used up the client raises `RateLimitError`,
+`TimeoutError`, `NetworkError` or `ServiceUnavailableError`. A 503 on a
+task-creating call is raised at once: it does not prove the task was not
+created, so repeat it yourself with the same `request_id`.
 
-client = RegHelpClient(
-    api_key="your_api_key",
-    http_client=custom_client
-)
-```
+## Errors
 
-## 🧪 Примеры для разных случаев
+All exceptions derive from `RegHelpError` (`message`, `status_code`).
 
-### Массовое получение токенов
+| Exception | When |
+|-----------|------|
+| `UnauthorizedError` | HTTP 401, invalid API key. |
+| `InsufficientFundsError` | HTTP 402, balance too low for a paid request. |
+| `RateLimitError` | HTTP 429 after all retries. |
+| `InvalidParameterError` | `INVALID_PARAM` from the API, or an argument rejected before sending (`parameter`). |
+| `TaskNotFoundError` | `TASK_NOT_FOUND`, the task does not exist for this key (`task_id`). |
+| `ServiceDisabledError` | `SERVICE_DISABLED`, the service is turned off for now. |
+| `MaintenanceModeError` | `MAINTENANCE_MODE`. |
+| `ExternalServiceError` | `EXTERNAL_ERROR` or `UPSTREAM_ERROR`, the request could not be completed. |
+| `ServiceUnavailableError` | Temporary HTTP 503 on a status read after all retries (`retry_after`). Subclass of `ExternalServiceError`. |
+| `reghelp_client.exceptions.NetworkError` | Connection failed after all retries (`original_error`). |
+| `reghelp_client.exceptions.TimeoutError` | Request timed out after all retries, or `wait_for_result` / `wait_for_push` ran out of time (`timeout`). |
+
+`NetworkError` and `TimeoutError` are imported from `reghelp_client.exceptions`;
+everything else is also exported from `reghelp_client`.
 
 ```python
 import asyncio
+from reghelp_client import (
+    InsufficientFundsError,
+    RateLimitError,
+    RegHelpError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+)
+from reghelp_client.exceptions import NetworkError
 
-async def get_multiple_tokens():
-    async with RegHelpClient("your_api_key") as client:
-        # Создать несколько задач параллельно
-        tasks = await asyncio.gather(*[
-            client.get_push_token("tgiOS", AppDevice.IOS)
-            for _ in range(5)
-        ])
-        
-        # Ждать все результаты
-        results = await asyncio.gather(*[
-            client.wait_for_result(task.id, "push")
-            for task in tasks
-        ])
-        
-        for i, result in enumerate(results):
-            print(f"Токен {i+1}: {result.token}")
+try:
+    task = await client.get_push_token("tgiOS", AppDevice.IOS)
+except UnauthorizedError:
+    print("invalid API key")
+except InsufficientFundsError:
+    print("top up the balance")
+except RateLimitError:
+    print("too many requests, slow down")
+except NetworkError as e:
+    print(f"network error: {e}")
+except RegHelpError as e:
+    print(f"API error: {e}")
+
+try:
+    status = await client.get_push_status(task.id)
+except ServiceUnavailableError as e:
+    await asyncio.sleep(e.retry_after or 2)   # the task is not lost, ask again
 ```
 
-### Работа с балансом
+## Logging
+
+The client logs to the `reghelp_client` logger. At `DEBUG` level it logs every
+request with the API key masked.
 
 ```python
-async def manage_balance():
-    async with RegHelpClient("your_api_key") as client:
-        balance = await client.get_balance()
-        
-        if balance.balance < 10:
-            print("Низкий баланс! Пополните аккаунт")
-            return
-            
-        print(f"Текущий баланс: {balance.balance} {balance.currency}")
+import logging
+logging.getLogger("reghelp_client").setLevel(logging.DEBUG)
 ```
 
-### Обработка длительных операций
+## Requirements
 
-```python
-async def long_running_task():
-    async with RegHelpClient("your_api_key") as client:
-        task = await client.get_push_token("tgiOS", AppDevice.IOS)
-        
-        # Проверять статус с кастомным интервалом
-        while True:
-            status = await client.get_push_status(task.id)
-            
-            if status.status == "done":
-                print(f"Готово! Токен: {status.token}")
-                break
-            elif status.status == "error":
-                print(f"Ошибка: {status.message}")
-                break
-                
-            print(f"Статус: {status.status}")
-            await asyncio.sleep(5)  # проверять каждые 5 секунд
-```
+Python 3.8+, `httpx >= 0.27.0`, `pydantic >= 2.0.0`, `typing-extensions >= 4.5.0`.
 
-## 📋 Требования
+## Support
 
-- Python 3.8+
-- httpx >= 0.27.0
-- pydantic >= 2.0.0
+* API reference: <https://reghelp.net/api-docs>
+* Support: support@reghelp.net, Telegram [@reghelp](https://t.me/reghelp)
+* Issues: <https://github.com/REGHELPNET/reghelp_client/issues>
+* Release history: [CHANGELOG.md](CHANGELOG.md)
 
-## 📄 Лицензия
-
-MIT License. См. [LICENSE](LICENSE) для деталей.
-
-## 🤝 Поддержка
-
-- Документация: https://reghelp.net/api-docs
-- Поддержка: support@reghelp.net
-- Issues: https://github.com/REGHELPNET/reghelp_client/issues
+MIT License, see [LICENSE](LICENSE).
 
 ---
 
-## 🌐 Environment variables / Переменные окружения
+# Русская версия
 
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `REGHELP_API_KEY` | Your personal API key | `demo_123abc` |
-| `REGHELP_BASE_URL` | Override base URL if you host a private mirror | `https://api.reghelp.net` |
-| `REGHELP_TIMEOUT` | Default request timeout in seconds | `30` |
-| `REGHELP_MAX_RETRIES` | Max automatic retries on network errors | `3` |
-
-> 💡 *Tip:* you can create a `.env` file and load it with [python-dotenv](https://github.com/theskumar/python-dotenv).
-
----
-
-## 🧪 Testing / Тестирование
+Асинхронный Python-клиент для REGHelp Key API (`https://api.reghelp.net`):
+push- и VoIP-токены, уведомления, пришедшие на выданный токен, адреса iCloud и
+Gmail с кодами подтверждения, токены Google Play Integrity, Android Key
+Attestation, reCAPTCHA Mobile и API регистратора.
 
 ```bash
-# clone repo and install dev extras
-git clone https://github.com/REGHELPNET/reghelp_client.git
-cd reghelp_client
-pip install -e ".[dev]"
-
-# unit tests + coverage
-pytest -v --cov=reghelp_client --cov-report=term-missing
+pip install reghelp-client
 ```
 
-Additional commands:
-
-* **Formatting** – `black reghelp_client/ tests/`
-* **Linting** – `ruff check reghelp_client/ tests/ examples/`
-* **Type checking** – `mypy reghelp_client/`
-
----
-
-## 🛠️ Contributing / Вклад
-
-1. Fork the repository and create your branch: `git checkout -b feat/my-feature`  
-2. Install dev dependencies: `pip install -e ".[dev]"`  
-3. Run `pre-commit install` to enable hooks.  
-4. Ensure tests & linters pass: `pytest && ruff check . && mypy .`  
-5. Submit a pull-request with a clear description of your changes.
-
-We follow **Conventional Commits** for commit messages and the **Black** code style.
-
----
-
-## ❓ FAQ / Часто задаваемые вопросы
-
-<details>
-<summary>How do I increase the request timeout?</summary>
+## Быстрый старт
 
 ```python
-client = RegHelpClient("api_key", timeout=60.0)
+import asyncio
+import os
+from uuid import uuid4
+
+from reghelp_client import AppDevice, RegHelpClient
+
+
+async def main() -> None:
+    async with RegHelpClient(os.environ["REGHELP_API_KEY"]) as client:
+        balance = await client.get_balance()
+        print(f"Баланс: {balance.balance} {balance.currency}")
+
+        task = await client.get_push_token(
+            app_name="tgiOS",
+            app_device=AppDevice.IOS,
+            request_id=str(uuid4()),
+        )
+        result = await client.wait_for_result(task.id, "push")
+        if result.status == "done":
+            print(f"Push-токен: {result.token}")
+        else:
+            print(f"Задача не выполнена: {result.message}")
+
+
+asyncio.run(main())
 ```
 
-</details>
+## API-ключ
 
-<details>
-<summary>Does the client support synchronous code?</summary>
+Зарегистрируйтесь на [reghelp.net](https://reghelp.net), пополните баланс и
+скопируйте ключ в личном кабинете. Ключ уходит в каждом запросе параметром
+`apiKey`, клиент подставляет его сам.
 
-No, the library is asynchronous-first. You can run it in synchronous code with `asyncio.run()`.
+Переменные окружения клиент не читает. Не храните ключ в коде, передавайте его
+сами, например из `os.environ["REGHELP_API_KEY"]`.
 
-</details>
+## Настройка клиента
 
-<details>
-<summary>What is the difference between `Integrity` and `SafetyNet`?</summary>
+```python
+from reghelp_client import RegHelpClient
 
-`Integrity` refers to Google Play Integrity API while SafetyNet is deprecated. REGHelp supports the new Integrity API.
+client = RegHelpClient(
+    api_key="your_api_key",
+    base_url="https://api.reghelp.net",  # по умолчанию
+    timeout=30.0,       # таймаут одного HTTP-запроса, с, по умолчанию 30
+    max_retries=3,      # число автоматических повторов, по умолчанию 3
+    retry_delay=1.0,    # базовая пауза, с, удваивается с каждым повтором
+    http_client=None,   # свой httpx.AsyncClient, необязательно
+)
+```
 
-</details>
+Используйте клиент как асинхронный контекстный менеджер или вызовите
+`await client.close()` в конце. Переданный вами `http_client` клиент не
+закрывает — это ваша забота.
 
----
+`await client.health_check()` возвращает `True`, если API отвечает на
+`GET /health` кодом 200. Ключ не нужен, исключений метод не бросает.
 
-## 🗒️ Changelog
+## Как устроены задачи
 
-See [CHANGELOG.md](CHANGELOG.md) for a complete release history.
+Все платные сервисы работают одинаково:
+
+1. Вызов `get_*_token` / `get_email` создаёт задачу и возвращает её `id`,
+   цену `price` и остаток `balance`.
+2. Результат читается методом `get_*_status(task_id)`, ожидается через
+   `wait_for_result(task_id, service)` или приходит [вебхуком](#вебхуки).
+
+Статусы задачи (`TaskStatus`): `wait`, `pending`, `submitted`, `running`,
+`processing`, `done`, `error`. Конечные — только `done` и `error`.
+
+Метод статуса возвращает ответ как есть, даже при `status == "error"`:
+проверяйте `status`, причина лежит в `message`. Исключение бывает, только если
+не удался сам запрос (см. [Ошибки](#ошибки)).
+
+```python
+result = await client.wait_for_result(
+    task_id=task.id,
+    service="push",    # push, voip, email, integrity, attestation, recaptcha
+    timeout=180.0,     # по умолчанию 180 с
+    poll_interval=2.0, # по умолчанию 2 с
+)
+```
+
+`wait_for_result` возвращает ответ, когда задача дошла до `done` или `error`.
+Если раньше истёк `timeout`, бросается `reghelp_client.exceptions.TimeoutError`;
+задача при этом продолжает выполняться, её можно прочитать позже через
+`get_*_status`.
+
+## Баланс
+
+```python
+balance = await client.get_balance()
+print(balance.balance, balance.currency)
+```
+
+## Push-токены
+
+```python
+from reghelp_client import AppDevice
+
+task = await client.get_push_token(
+    app_name="tgiOS",
+    app_device=AppDevice.IOS,
+    app_version="10.9.2",   # необязательно
+    app_build="25345",      # необязательно
+    ref="my_ref_tag",       # необязательно
+    webhook="https://example.com/reghelp-webhook",  # необязательно
+    request_id="stable-operation-id",               # необязательно
+)
+
+status = await client.get_push_status(task.id)
+if status.status == "done":
+    print(status.token)
+```
+
+| Платформа | `app_name` | Приложение |
+|-----------|------------|------------|
+| Android | `tg` | `org.telegram.messenger` |
+| Android | `tg_beta` | `org.telegram.messenger.beta` |
+| Android | `tg_web` | `org.telegram.messenger.web` |
+| Android | `tg_x` | `org.thunderdog.challegram` |
+| iOS | `tgiOS` | `ph.telegra.Telegraph` |
+
+### Отметка неработающего токена
+
+```python
+from reghelp_client.models import PushStatusType
+
+accepted = await client.set_push_status(
+    task_id=task.id,
+    phone_number="+15551234567",   # E.164
+    status=PushStatusType.NOSMS,   # NOSMS, FLOOD, BANNED, TWO_FA ("2FA")
+)
+```
+
+Отметка уходит в `/push/setStatus` и служит для возврата по правилам сервиса.
+Метод возвращает `True`, если API её принял.
+
+## Уведомления, пришедшие на токен
+
+После выдачи push-токена уведомления на него какое-то время собираются, и их
+можно прочитать — например, код подтверждения Telegram. Чтение бесплатное:
+оплачен сам токен, эти вызовы не меняют задачу, не списывают и не возвращают
+деньги. Работают с задачами `get_push_token` и `get_voip_token`.
+
+```python
+received = await client.wait_for_push(task.id, timeout=90)
+
+if not received.listened:
+    print("по этой задаче приёма нет")
+elif received.pushes:
+    first = received.pushes[0]
+    print(first.receivedAt, first.pushType, first.payload)
+else:
+    print(f"приём закончился: {received.pushesClosed}")
+
+snapshot = await client.get_pushes(task.id)   # одно чтение без ожидания
+```
+
+`get_pushes` вызывает `GET /push/getPushes` и возвращает `PushListResponse`:
+
+| Поле | Значение |
+|------|----------|
+| `id`, `status` | Идентификатор и статус задачи. |
+| `pushes` | До 8 последних уведомлений в порядке прихода (`ReceivedPush`). |
+| `pushesCount` | Сколько пришло всего, включая тела, которые уже не хранятся. |
+| `pushesUntil` | Конец приёма, UTC. Нет поля — по задаче приёма нет. |
+| `pushesClosed` | Появляется, когда приём закончился. `window` — истекло время приёма; любой другой код — приём остановился раньше. |
+
+Помощники: `listened` — `pushesUntil is not None`, `finished` —
+`pushesClosed is not None`, `dropped` — `pushesCount - len(pushes)`.
+
+Поля `ReceivedPush`: `receivedAt` (UTC), `pushType` (тип уведомления APNs, на
+Android пусто), `messageId` (шестнадцатеричный на APNs), `payload` (тело как
+пришло; `{"raw": "<base64>"}`, если тело не JSON-объект).
+
+Приём открывается не для каждой задачи. Если `pushesUntil` нет, по этой задаче
+ничего не придёт: это обычный ответ, не ошибка. Проверяйте `listened`, прежде
+чем ждать код.
+
+`wait_for_push` (по умолчанию `timeout=90`, `poll_interval=2`) возвращает
+ответ, как только сохранено уведомление, приём закончился или приёма по задаче
+нет. Если к концу `timeout` приём ещё открыт и пуст, бросается
+`reghelp_client.exceptions.TimeoutError`.
+
+Читаемо ли тело, зависит от того, как токен зарегистрирован в Telegram. У
+`account.registerDevice` есть поле `secret`. Без него (так можно для обычного
+APNs, `token_type=1`) Telegram шлёт уведомление открытым текстом, код лежит в
+`payload["aps"]["alert"]`. С 256-байтным ключом — он обязателен для FCM
+(`token_type=2`) и VoIP (`token_type=9`) и всегда есть у официальных клиентов —
+Telegram шифрует тело: шифртекст лежит в `payload["p"]` рядом с полями самого
+транспорта (на FCM `google.c.sender.id`). Вашего ключа у REGHelp нет,
+расшифровать тело мы не можем. Поэтому на Android шифрованное тело — обычный
+случай.
+
+## VoIP-токены
+
+```python
+task = await client.get_voip_token(
+    app_name="tgiOS",
+    ref="voip_ref",       # необязательно
+    webhook=None,         # необязательно
+    request_id=None,      # необязательно
+)
+result = await client.wait_for_result(task.id, "voip")
+print(result.token)
+```
+
+## Почта
+
+```python
+from reghelp_client import AppDevice, EmailType
+
+stock = await client.get_email_stock("tg", EmailType.ICLOUD)
+print(stock.appName, stock.count, stock.updatedAt)
+
+email_task = await client.get_email(
+    app_name="tg",
+    app_device=AppDevice.IOS,
+    phone="+15551234567",          # E.164
+    email_type=EmailType.ICLOUD,   # ICLOUD или GMAIL
+    request_id="stable-operation-id",
+)
+print(email_task.email)
+
+email_status = await client.wait_for_result(email_task.id, "email")
+print(email_status.code)
+```
+
+`get_email_stock` (`GET /email/getStock`) бесплатный: не создаёт задачу, не
+резервирует адрес и не трогает баланс. `count` — сколько адресов было доступно
+на момент `updatedAt` (UTC); `count=0` — корректный ответ. Остаток — не бронь:
+к вызову `get_email` адрес может закончиться. Коды приложений: `tg` (Telegram),
+`ig` (Instagram), `wa` (WhatsApp); в `stock.appName` возвращается канонический
+код. Отключённый тип почты даёт `ServiceDisabledError`; если остаток прочитать
+не удалось — `ExternalServiceError`.
+
+`EmailGetResponse` содержит `id`, `email`, `service`, `product`, `price`,
+`balance`. `EmailStatusResponse` добавляет к статусу задачи `email` и `code`.
+
+## Play Integrity
+
+```python
+import base64
+from reghelp_client import AppDevice, IntegrityTokenType
+
+nonce = base64.urlsafe_b64encode(b"your-nonce-bytes").decode()  # 16-500 символов
+
+task = await client.get_integrity_token(
+    app_name="tg",
+    app_device=AppDevice.ANDROID,
+    nonce=nonce,
+    app_version_code=12345,                 # обязательно: versionCode целевого APK
+    token_type=IntegrityTokenType.STD,      # необязательно, см. ниже
+    request_id="stable-operation-id",
+)
+result = await client.wait_for_result(task.id, "integrity")
+print(result.token)
+```
+
+* `app_version_code` обязателен, целое от 1 до 2 147 483 647. Узнать его можно
+  командой `aapt dump badging <apk> | grep versionCode` или в Play Console.
+* `token_type`: не передавайте или передайте `IntegrityTokenType.CLASSIC` для
+  классического запроса Play Integrity; `IntegrityTokenType.STD` (или `"std"`,
+  `"standard"`, `"express"`) — для стандартного. Другие значения дают
+  `InvalidParameterError` до отправки запроса.
+
+Поддерживаемые приложения и их `cloudProjectNumber` —
+<https://reghelp.net/api-docs>.
+
+## Android Key Attestation
+
+```python
+task = await client.get_attestation_token(
+    authkey="<challenge от Google>",     # обязательно, hex или base64, 4-512 символов
+    package_name=None,                   # необязательно
+    apk_version_code=None,               # необязательно, 1..2147483647
+    apk_signature_sha256=None,           # необязательно, 32 байта hex
+    verified_boot_key=None,              # необязательно, 32 байта hex
+    verified_boot_hash=None,             # необязательно, 32 байта hex
+    enc=None,                            # необязательно, base64 для подписи
+    request_id="stable-operation-id",
+)
+result = await client.wait_for_result(task.id, "attestation")
+```
+
+Обязателен только `authkey`, остальное API заполнит само. Когда задача в
+`done`, в `AttestationStatusResponse` есть:
+
+* `authorization` — цепочка сертификатов X.509, base64 от склеенных DER;
+* `leafPrivateKeyB64` — приватный ключ листового сертификата, base64 PKCS#8;
+* `sign` — подпись ECDSA поля `enc` листовым ключом в base64, если `enc` был передан.
+
+`keyboxDeviceId` здесь всегда `None` и оставлен для совместимости.
+
+## reCAPTCHA Mobile
+
+```python
+from reghelp_client import AppDevice, ProxyConfig, ProxyType
+
+task = await client.get_recaptcha_mobile_token(
+    app_name="org.telegram.messenger",
+    app_device=AppDevice.ANDROID,
+    app_key="6Lc-your-site-key",
+    app_action="login",
+    proxy=ProxyConfig(            # необязательно
+        type=ProxyType.HTTP,      # HTTP, HTTPS, SOCKS4, SOCKS5
+        address="proxy.example.com",
+        port=8080,
+        login="user",             # необязательно
+        password="secret",        # необязательно, до 128 символов
+    ),
+    request_id="stable-operation-id",
+)
+result = await client.wait_for_result(task.id, "recaptcha")
+print(result.token)
+```
+
+## API регистратора
+
+API регистратора привязывает несколько результатов к одной вашей сессии:
+профиль устройства, токены Play Integrity и цепочки Key Attestation.
+`registrar_session_id` (6–160 символов) выбираете вы; все вызовы с этим
+идентификатором работают с одной привязкой. `provider` — пространство
+провайдера, например `whatsapp`.
+
+```python
+params = await client.get_provider_app_params("whatsapp", "wa")
+print(params.versionCode, params.versionName)
+
+binding = await client.start_registrar(
+    "whatsapp", "my-session-0001", "wa", params.versionCode,
+    request_id="stable-operation-id",
+)
+print(binding.status, binding.profile_id, binding.device_profile)
+
+task = await client.get_bound_integrity_token(
+    "whatsapp", "my-session-0001", "wa", nonce, params.versionCode,
+    token_type="std",
+)
+integrity = await client.get_bound_integrity_status("whatsapp", task.id, "my-session-0001")
+
+att_task = await client.get_bound_attestation_token(
+    "whatsapp", "my-session-0001", authkey, "wa", params.versionCode,
+    apk_signature_sha256="<32 байта hex>",
+    enc=None,
+)
+attestation = await client.get_bound_attestation_status(
+    "whatsapp", att_task.id, "my-session-0001"
+)
+```
+
+Методы и адреса — в [таблице английской версии](#provider-registrar-api).
+
+* `AppParamsResponse`: `app`, `versionCode` и `versionName` текущей сборки
+  приложения, `params` (параметры приложения, передавайте их как есть),
+  `nativeFieldsStale` (`True`, если часть `params` ещё соответствует более
+  старой сборке `nativeFieldsVersionCode`).
+* `start_registrar` идемпотентен: повтор для той же сессии возвращает ту же
+  привязку. `RegistrarBindingResponse` содержит `status`, `provider`,
+  `appName`, `registrarSessionId`, `profile_id`, `device_profile` (свойства
+  устройства и сборки), `message`, `detail`.
+* `get_registrar_binding` для неизвестной сессии возвращает
+  `status == "not_found"`, а не исключение.
+* Статусы привязанных задач возвращаются как есть, вместе с `error`, `reason`,
+  `message` и `detail`, если задача не удалась.
+* `BoundAttestationStatusResponse.keyboxDeviceId` — непрозрачный идентификатор
+  `kb_<hex>` ключа аттестации, привязанного к сессии: не меняется, пока
+  привязка держит этот ключ, пустой, если ключ не привязан. `rebind_required`
+  (`rebindRequired` в старых ответах), равный `True`, значит: ключ больше
+  недоступен, следующая задача аттестации в этой сессии получит новый ключ и
+  другой `keyboxDeviceId`.
+* `provider` должен подходить под `^[a-z][a-z0-9_-]{0,63}$`, идентификатор
+  сессии, имя приложения и nonce не могут быть пустыми, `app_version_code` —
+  1..2147483647. Неверные значения дают `InvalidParameterError` до отправки.
+
+## Вебхуки
+
+Передайте `webhook="https://..."` в любой метод, создающий задачу. Когда задача
+завершится, API отправит на этот адрес `POST` с JSON, где есть `id` и `status`
+задачи. Считайте его сигналом и читайте полный результат соответствующим
+`get_*_status`. Адрес должен быть доступен из интернета: на `localhost` и
+частные адреса запрос не уходит.
+
+## Безопасный повтор платных запросов
+
+Все методы, создающие задачу, принимают `request_id`. Клиент передаёт его в
+заголовке `Idempotency-Key`: повтор с тем же ключом и теми же параметрами
+возвращает исходную задачу, а не создаёт и не оплачивает вторую. Тот же ключ с
+другими параметрами API отклоняет.
+
+```python
+from uuid import uuid4
+from reghelp_client.exceptions import NetworkError
+
+intent_id = str(uuid4())
+try:
+    task = await client.get_push_token("tgiOS", AppDevice.IOS, request_id=intent_id)
+except NetworkError:
+    # Первый запрос мог быть принят до обрыва соединения.
+    task = await client.get_push_token("tgiOS", AppDevice.IOS, request_id=intent_id)
+```
+
+Без `request_id` клиент создаёт один ключ на вызов и сохраняет его во всех
+своих автоматических повторах. Если ваш код повторяет весь вызов после
+потерянного ответа, передайте исходный `request_id` сами.
+
+Касается `get_push_token`, `get_voip_token`, `get_email`,
+`get_integrity_token`, `get_attestation_token`, `get_recaptcha_mobile_token`,
+`start_registrar`, `get_bound_integrity_token` и
+`get_bound_attestation_token`.
+
+## Автоматические повторы
+
+Клиент повторяет запрос до `max_retries` раз с паузой
+`retry_delay * 2**attempt` секунд, если:
+
+* API ответил HTTP 429;
+* истёк таймаут запроса;
+* не удалось соединение.
+
+Запросы, создающие задачу, сохраняют `Idempotency-Key` при каждом повторе,
+поэтому повтор не спишет деньги дважды.
+
+HTTP 503 повторяется только на чтениях, которые ничего не меняют: `get_*_status`
+и `get_pushes`. Клиент ждёт столько, сколько указал `Retry-After`, если API его
+прислал (не больше 30 с). Отключённый сервис (`SERVICE_DISABLED`) и режим
+обслуживания (`MAINTENANCE_MODE`) не повторяются. `wait_for_result` и
+`wait_for_push` продолжают опрос во время временного 503 до своего `timeout`.
+
+Когда повторы исчерпаны, клиент бросает `RateLimitError`, `TimeoutError`,
+`NetworkError` или `ServiceUnavailableError`. 503 на создании задачи
+бросается сразу: он не доказывает, что задача не создана, поэтому повторите
+вызов сами с тем же `request_id`.
+
+## Ошибки
+
+Все исключения наследуют `RegHelpError` (`message`, `status_code`).
+
+| Исключение | Когда |
+|------------|-------|
+| `UnauthorizedError` | HTTP 401, неверный API-ключ. |
+| `InsufficientFundsError` | HTTP 402, на балансе не хватает денег. |
+| `RateLimitError` | HTTP 429 после всех повторов. |
+| `InvalidParameterError` | `INVALID_PARAM` от API или аргумент, отклонённый до отправки (`parameter`). |
+| `TaskNotFoundError` | `TASK_NOT_FOUND`, задачи нет у этого ключа (`task_id`). |
+| `ServiceDisabledError` | `SERVICE_DISABLED`, сервис сейчас выключен. |
+| `MaintenanceModeError` | `MAINTENANCE_MODE`. |
+| `ExternalServiceError` | `EXTERNAL_ERROR` или `UPSTREAM_ERROR`, запрос не удалось выполнить. |
+| `ServiceUnavailableError` | Временный HTTP 503 на чтении статуса после всех повторов (`retry_after`). Наследник `ExternalServiceError`. |
+| `reghelp_client.exceptions.NetworkError` | Соединение не удалось после всех повторов (`original_error`). |
+| `reghelp_client.exceptions.TimeoutError` | Таймаут запроса после всех повторов или истёк `timeout` у `wait_for_result` / `wait_for_push` (`timeout`). |
+
+`NetworkError` и `TimeoutError` импортируются из `reghelp_client.exceptions`,
+остальные есть и в корне `reghelp_client`.
+
+```python
+import asyncio
+from reghelp_client import (
+    InsufficientFundsError,
+    RateLimitError,
+    RegHelpError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+)
+from reghelp_client.exceptions import NetworkError
+
+try:
+    task = await client.get_push_token("tgiOS", AppDevice.IOS)
+except UnauthorizedError:
+    print("неверный API-ключ")
+except InsufficientFundsError:
+    print("пополните баланс")
+except RateLimitError:
+    print("слишком много запросов, снизьте частоту")
+except NetworkError as e:
+    print(f"сетевая ошибка: {e}")
+except RegHelpError as e:
+    print(f"ошибка API: {e}")
+
+try:
+    status = await client.get_push_status(task.id)
+except ServiceUnavailableError as e:
+    await asyncio.sleep(e.retry_after or 2)   # задача не потеряна, спросите ещё раз
+```
+
+## Логирование
+
+Клиент пишет в логгер `reghelp_client`. На уровне `DEBUG` он логирует каждый
+запрос, API-ключ при этом маскируется.
+
+```python
+import logging
+logging.getLogger("reghelp_client").setLevel(logging.DEBUG)
+```
+
+## Требования
+
+Python 3.8+, `httpx >= 0.27.0`, `pydantic >= 2.0.0`, `typing-extensions >= 4.5.0`.
+
+## Поддержка
+
+* Документация API: <https://reghelp.net/api-docs>
+* Поддержка: support@reghelp.net, Telegram [@reghelp](https://t.me/reghelp)
+* Issues: <https://github.com/REGHELPNET/reghelp_client/issues>
+* История версий: [CHANGELOG.md](CHANGELOG.md)
+
+Лицензия MIT, см. [LICENSE](LICENSE).

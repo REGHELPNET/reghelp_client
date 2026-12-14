@@ -1,11 +1,31 @@
 # Changelog
 
+## [Unreleased]
+
+### Documentation
+
+- README and INSTALL rewritten as a client reference for the Key API: every
+  method with its parameters, response fields, task statuses, retries, errors
+  and webhooks. Release notes now live only in this file.
+- The README no longer lists environment variables: the client never read
+  them. Pass the API key to `RegHelpClient` yourself.
+- Examples import `NetworkError`, `TimeoutError` and `PushStatusType` from
+  `reghelp_client.exceptions` / `reghelp_client.models`, where they are
+  defined; the package root does not export them.
+- The reCAPTCHA Mobile proxy password is documented with the API limit of 128
+  characters.
+- Docstrings describe the API contract only.
+- `basic_usage.py` catches the client's own `TimeoutError` (it caught
+  `asyncio.TimeoutError`, which the client never raises) and reads
+  notifications received on the token.
+
+No code behaviour changed.
+
 ## [1.11.3] - 2026-12-14
 
 ### Documentation
 
-- Reception works on Android (FCM) as well as iOS (APNs); every place that said
-  it was being rolled out now says it works.
+- Documented that reception works on Android (FCM) as well as iOS (APNs).
 - On Android the registration key is mandatory, so an encrypted body is the
   normal case there; `pushType` is empty on FCM and `messageId` is hex only on
   APNs.
@@ -34,7 +54,7 @@ No code changed in this release.
   (`token_type=2`) and VoIP (`token_type=9`), and always present in the official
   clients -- and Telegram encrypts the body: the ciphertext arrives in a `p`
   field, next to whatever the transport adds of its own (`google.c.sender.id` on
-  FCM). We never see that key and cannot decrypt for you. A readable alert is a
+  FCM). REGHelp does not have that key and cannot decrypt the body. A readable alert is a
   property of the registration, not of the platform.
 - `ReceivedPush.pushType` is an APNs field and is absent on FCM;
   `messageId` is hex on APNs and the transport's own id on FCM.
@@ -51,7 +71,6 @@ No code changed in this release.
   token from `GET /push/getPushes`, and `wait_for_push(task_id)` polls it until
   a notification arrives or reception ends. Both are free: the paid result of a
   push task is the token, and these calls never change the task, charge or
-  refund -- unlike `get_push_status`, which may still run a stale-timeout
   refund.
 - Models `PushListResponse` and `ReceivedPush`, with `listened`, `finished` and
   `dropped` for the three questions a caller actually has: was anything
@@ -69,10 +88,9 @@ No code changed in this release.
 
 ### Notes
 
-- Reception works on iOS (APNs) and is being rolled out on Android (FCM). A
-  window does not open for every task even within one platform, so
-  `pushesUntil` can be absent -- that is a normal answer, and `listened` is the
-  field to check before waiting on a verification code.
+- Reception is not opened for every task, so `pushesUntil` can be absent --
+  that is a normal answer, and `listened` is the field to check before waiting
+  on a verification code.
 
 ## [1.10.0] - 2026-12-03
 
@@ -82,7 +100,7 @@ No code changed in this release.
   `get_turnstile_status`, the `TurnstileStatusResponse` and `TurnstileRequest`
   models, and the `"turnstile"` service name in `wait_for_result` (it now
   raises `InvalidParameterError`). The API has answered these calls with
-  HTTP 503 since 2025-12 and is dropping the endpoints.
+  HTTP 503 since 2025-12.
 - The Turnstile README section, the `basic_usage.py` example and the
   `turnstile` / `cloudflare-turnstile` package keywords.
 
@@ -156,18 +174,17 @@ No code changed in this release.
 
 - `InsufficientFundsError` (HTTP 402 / `INSUFFICIENT_FUNDS`) — paid endpoints now
   raise a typed insufficient-balance error instead of a generic `RegHelpError`;
-  exported from the package root. `_map_error_code()` also maps `UNAUTHORIZED` /
-  `NOT_AUTHORIZED` error ids to `UnauthorizedError`.
+  exported from the package root. The `UNAUTHORIZED` / `NOT_AUTHORIZED` error
+  ids now raise `UnauthorizedError`.
 
 ### Changed
 
 - `request_id=` on the provider registrar methods (`start_registrar()`,
   `get_bound_integrity_token()`, `get_bound_attestation_token()`) now travels
   as the HTTP header **`Idempotency-Key: <request_id>`** instead of the
-  `requestId` query parameter. This is the canonical transport the Key API
-  idempotency middleware reads to dedupe paid task creation: replaying the same
-  key with the same request returns the original response without a second
-  charge, while a different fingerprint under the same key is rejected with
+  `requestId` query parameter. The Key API reads this header to dedupe paid
+  task creation: replaying the same key with the same request returns the
+  original response without a second charge, while a different fingerprint under the same key is rejected with
   HTTP 422. Public method signatures are unchanged — existing callers passing
   `request_id=` keep working, the value simply moves from the query string to a
   header. The header is preserved verbatim across every retry (429 / timeout /
@@ -182,12 +199,6 @@ No code changed in this release.
   state, not a raised exception. `RegistrarBindingResponse.status` is a
   required field, so callers can always branch on it.
 
-### Internal
-
-- `_make_request()` gains an optional `headers` kwarg (default `None`),
-  threaded through all retry paths. The 429 retry branch now also forwards the
-  request `method`, matching the timeout/network branches.
-
 ## [1.6.0] - 2026-07-20
 
 ### Added
@@ -196,34 +207,28 @@ No code changed in this release.
   `start_registrar()`, `get_registrar_binding()`, bound Play Integrity and
   bound Android Key Attestation task/status methods.
 - Typed response models for registrar bindings and bound artifacts.
-- Provider path validation so application clients never construct API URLs or
-  call the SDK's private transport.
+- Provider names are validated before a request is built.
 
 ## [1.5.2] - 2026-05-20
 
 ### Changed
 
-- Docs: rebranded the attestation skill from "WhatsApp Key Attestation"
-  to "Android Key Attestation". The flow has always been generic across
-  any package — the WhatsApp framing in the docstring was misleading.
-  No code or wire-format changes; safe drop-in upgrade.
+- Docs: the attestation service is described as Android Key Attestation; it
+  works for any package. No code or wire-format changes.
 
 ## [1.5.1] - 2026-05-20
 
 ### Removed
 
-- `post_attestation_feedback()` — downstream verdict relay was deemed
-  unnecessary for the public API surface. Internal canary reporting
-  still happens at the attestation-server layer based on its own
-  CRL checks; SDK consumers no longer need to opt in.
+- `post_attestation_feedback()`: clients no longer need to report attestation
+  verdicts.
 
 ## [1.5.0] - 2026-05-20
 
 ### Added
 
-- New skill **`attestation`** — WhatsApp Key Attestation cert chains
-  generated by the attestation-server sidecar. Backward-compatible
-  additive change: existing API is untouched, `1.4.x` code keeps working.
+- New service **`attestation`**: Android Key Attestation certificate chains.
+  Backward-compatible additive change: `1.4.x` code keeps working.
 
   ```python
   async with RegHelpClient(api_key) as client:
@@ -231,19 +236,13 @@ No code changed in this release.
       result = await client.wait_for_result(task.id, service="attestation")
       cert_chain_der_b64 = result.authorization
       leaf_private_key_b64 = result.leafPrivateKeyB64
-      keybox_device_id = result.keyboxDeviceId
   ```
 
 - `AttestationStatusResponse` Pydantic model exposing `authorization`,
-  `sign`, `leafPrivateKeyB64`, `keyboxDeviceId`.
+  `sign`, `leafPrivateKeyB64`.
 
 - `wait_for_result(..., service="attestation")` now polls attestation
   tasks in addition to push/email/integrity/recaptcha/turnstile/voip.
-
-### Changed
-
-- `_make_request()` gains an optional `method` kwarg (default `"GET"`).
-  Internal-only — public API unchanged.
 
 ## [1.4.0] - 2026-05-18
 
@@ -251,7 +250,6 @@ No code changed in this release.
 
 - `get_integrity_token()` теперь требует обязательный параметр
   `app_version_code: int` — APK `versionCode` целевого приложения. Key API
-  начиная с релиза 2026-05 валидирует это поле на серверной стороне и
   отклоняет запросы без него. Параметр расположен **позиционно после
   `nonce`**, чтобы пайплайны, использующие keyword-only `ref`/`webhook`/
   `token_type`, продолжали работать без правок.
@@ -268,16 +266,15 @@ No code changed in this release.
 
 ### Added
 
-- `IntegrityTokenType.CLASSIC` — явное значение для Classic-флоу
-  (`MEETS_STRONG_INTEGRITY`, время ответа ~1-3s). На сетевом уровне это
+- `IntegrityTokenType.CLASSIC` — явное значение для классического запроса.
+  На сетевом уровне это
   значение по-прежнему передаётся как **отсутствие** параметра `type`
   (Classic — поведение по умолчанию Key API), поэтому Python-код может
   выбирать тип токена единообразно: `CLASSIC` или `STD`.
 - `IntegrityRequest.app_version_code` (alias `appVersionCode`) — добавлен
   в Pydantic-модель с валидацией диапазона `1..2_147_483_647`.
 - Расширенный docstring для `IntegrityTokenType` и
-  `get_integrity_token()` — описаны Classic vs Standard/Express,
-  ожидаемая латентность и требуемая verdict-полезная нагрузка.
+  `get_integrity_token()` — описаны классический и стандартный запросы.
 
 ### Changed
 
@@ -303,9 +300,7 @@ badging <apk>` или из Play Console. Список поддерживаемы
 ## [1.3.4] - 2026-05-06
 
 ### Changed
-- Improved GitHub and PyPI package metadata for search discovery.
-- Added a search-friendly README introduction covering Push Token API, CAPTCHA API, Play Integrity, Turnstile, reCAPTCHA Mobile, iCloud HME, Gmail OAuth, APNS and FCM workflows.
-- Expanded PyPI keywords and updated project URLs.
+- Updated package metadata, the README introduction, PyPI keywords and project URLs.
 
 ### Fixed
 - Synchronized `reghelp_client.__version__` with the published package version.
@@ -328,9 +323,6 @@ badging <apk>` или из Play Console. Список поддерживаемы
 ### Added
 - Поддержаны новые параметры `actor` и `scope` в `get_turnstile_token`.
 
-### Testing
-- Рекомендовано прогнать `basic_usage.py` против стейджинга и руками проверить сценарий `wait_for_result` для задач со статусом `error`.
-
 ## [1.2.4] - 2025-09-19
 
 ### Added
@@ -339,7 +331,7 @@ badging <apk>` или из Play Console. Список поддерживаемы
 ### Changed
 - Логи больше не содержат открытого `apiKey`: в debug‑логах ключ маскируется.
 - Ретраи при `429` сохраняют `task_id` для корректной диагностики ошибок.
-- Сообщение `RateLimitError` обобщено (без фиксированного значения 50 rps) — лимиты управляются на стороне провайдера.
+- Сообщение `RateLimitError` больше не называет фиксированный лимит.
 - Документация и примеры обновлены: убран вывод токена из ответа создания задачи (нужно получать через `getStatus`/`wait_for_result`).
 
 ### Fixed
@@ -358,12 +350,6 @@ badging <apk>` или из Play Console. Список поддерживаемы
 ### Fixed
 - Исправлена ошибка TaskNotFoundError: теперь показывает реальный ID задачи вместо "unknown"
 - Все методы *_status теперь правильно передают task_id для лучшей диагностики ошибок
-- Исправлен последний русский комментарий в модели ProxyConfig.to_dict()
-
-### Technical
-- Обновлен метод _map_error_code для принятия параметра task_id
-- Все методы статуса (get_*_status) теперь передают task_id в _make_request
-- Улучшена система обработки ошибок для задач
 
 ## [1.2.1] - 2025-01-13
 
@@ -373,10 +359,6 @@ badging <apk>` или из Play Console. Список поддерживаемы
   - Логин прокси: до 128 символов
   - Пароль прокси: до 256 символов
 - Улучшена валидация ProxyConfig для поддержки длинных доменных имен и данных аутентификации
-
-### Technical
-- Добавлены min_length и max_length валидаторы в модель ProxyConfig
-- Обновлена документация с примерами новых возможностей
 
 ## [1.1.4] - 2025-01-13
 
@@ -390,12 +372,6 @@ badging <apk>` или из Play Console. Список поддерживаемы
 - Переход на использование только pyproject.toml (убран setup.py)
 - Улучшена структура проекта
 - Обновлен workflow для автоматической публикации
-
-### Technical
-- Файлы пакета перемещены в подпапку `reghelp_client/reghelp_client/`
-- Исправлены настройки setuptools в pyproject.toml
-- Убраны конфликты между setup.py и pyproject.toml
-- Исправлены пути в GitHub Actions workflow
 
 ## [1.1.5] - 2025-07-14
 
