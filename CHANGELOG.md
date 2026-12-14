@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.14.0] - 2026-12-14
+
+### Added
+
+- `RegistrarBindingResponse.lease_until`: when the session's hold on its device
+  profile expires, as an ISO-8601 time. Every call on the session extends it.
+- `RegistrarBindingResponse.keyboxDeviceId`, which the binding response carries
+  next to the profile.
+
+### Fixed
+
+- `get_bound_attestation_token` no longer requires `apk_signature_sha256`: the
+  API fills it in for the application's current release when it is omitted. The
+  parameter now defaults to `None`, so calls that pass it keep working.
+
+### Documentation
+
+- The README explains the one device profile a registrar session pins: both the
+  Play Integrity tokens and the Key Attestation chains of that session are
+  issued for it, which call pins it, that `get_bound_attestation_token` answers
+  HTTP 409 `PROFILE_NOT_BOUND` without one, what `device_profile` carries, and
+  what `PROFILE_MISMATCH` means.
+- `get_attestation_token` is documented as standalone: its chain comes from the
+  API's defaults, not from a device profile of yours.
+- The README no longer promises `provider` and `appName` on a binding response:
+  the API does not send them.
+
 ## [1.13.0] - 2026-12-14
 
 ### Added

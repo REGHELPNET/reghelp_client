@@ -112,15 +112,33 @@ class AppParamsResponse(BaseModel):
 
 
 class RegistrarBindingResponse(BaseModel):
-    """Android profile bound to one client-owned registrar session."""
+    """Android profile bound to one client-owned registrar session.
+
+    Both the Play Integrity tokens and the Key Attestation chains of that
+    session are issued for this one profile.
+    """
 
     status: str = Field(..., description="Binding status")
-    provider: Optional[str] = Field(None, description="Provider namespace")
-    appName: Optional[str] = Field(None, description="Application flavor")
+    provider: Optional[str] = Field(
+        None, description="Not sent by the API; kept for compatibility"
+    )
+    appName: Optional[str] = Field(
+        None, description="Not sent by the API; kept for compatibility"
+    )
     registrarSessionId: Optional[str] = Field(None, description="Client registrar session ID")
     profile_id: Optional[str] = Field(None, description="Bound Android profile ID")
     device_profile: Dict[str, Any] = Field(
         default_factory=dict, description="Bound Android device/build profile"
+    )
+    keyboxDeviceId: Optional[str] = Field(
+        None, description="Opaque id of the attestation key bound to this session"
+    )
+    lease_until: Optional[str] = Field(
+        None,
+        description=(
+            "When the session's hold on the profile expires (ISO-8601). "
+            "Every call on the session extends it."
+        ),
     )
     message: Optional[str] = Field(None, description="Error or status message")
     detail: Optional[str] = Field(None, description="Additional error detail")

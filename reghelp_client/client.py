@@ -509,7 +509,12 @@ class RegHelpClient:
         token_type: Optional[Union[IntegrityTokenType, str]] = None,
         request_id: Optional[str] = None,
     ) -> BoundArtifactTaskResponse:
-        """Create a Play Integrity task on the registrar session's bound profile."""
+        """Create a Play Integrity task on the registrar session's bound profile.
+
+        Pins a profile to the session when it has none yet, so this may be the
+        first call of a session. The Android API level comes from the bound
+        profile; there is no ``android_sdk`` parameter here.
+        """
         params: Dict[str, Any] = {
             "registrarSessionId": self._required_text(
                 registrar_session_id, "registrar_session_id"
@@ -567,12 +572,21 @@ class RegHelpClient:
         authkey: str,
         app_name: str,
         app_version_code: int,
-        apk_signature_sha256: str,
+        apk_signature_sha256: Optional[str] = None,
         *,
         enc: Optional[str] = None,
         request_id: Optional[str] = None,
     ) -> BoundArtifactTaskResponse:
-        """Create a Key Attestation task on the registrar session's bound profile."""
+        """Create a Key Attestation task on the registrar session's bound profile.
+
+        The session must already have a profile: call ``start_registrar`` or
+        ``get_bound_integrity_token`` first, otherwise the API answers HTTP 409
+        with ``PROFILE_NOT_BOUND``. The chain is issued for that profile, so it
+        matches the Play Integrity tokens of the same session.
+
+        ``apk_signature_sha256`` is optional: omitted, the API fills it in for
+        the application's current release.
+        """
         params: Dict[str, Any] = {
             "registrarSessionId": self._required_text(
                 registrar_session_id, "registrar_session_id"
@@ -580,10 +594,9 @@ class RegHelpClient:
             "authkey": self._required_text(authkey, "authkey"),
             "appName": self._required_text(app_name, "app_name"),
             "appVersionCode": self._positive_version_code(app_version_code),
-            "apkSignatureSha256": self._required_text(
-                apk_signature_sha256, "apk_signature_sha256"
-            ),
         }
+        if apk_signature_sha256:
+            params["apkSignatureSha256"] = apk_signature_sha256
         if enc:
             params["enc"] = enc
         data = await self._make_request(

@@ -1,6 +1,8 @@
 """Root exports and the proxy password limit (1.12.0)."""
 
 import builtins
+import re
+from pathlib import Path
 from typing import Any, Dict, List
 
 import httpx
@@ -87,8 +89,11 @@ async def test_proxy_password_limit_sends_nothing() -> None:
     assert calls == []
 
 
-def test_version_bumped() -> None:
-    assert reghelp_client.__version__ == "1.13.0"
+def test_version_matches_pyproject() -> None:
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    declared = re.search(r'^version = "([^"]+)"', pyproject.read_text(), re.M)
+    assert declared is not None
+    assert reghelp_client.__version__ == declared.group(1)
 
 
 async def test_integrity_android_sdk_is_optional_and_forwarded() -> None:

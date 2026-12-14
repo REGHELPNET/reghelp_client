@@ -1,7 +1,7 @@
 # REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.13.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.14.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
@@ -30,6 +30,7 @@ pip install reghelp-client
 11. [Android Key Attestation](#android-key-attestation)
 12. [reCAPTCHA Mobile](#recaptcha-mobile)
 13. [Provider registrar API](#provider-registrar-api)
+    — [One device profile for Integrity and Attestation](#one-device-profile-for-integrity-and-attestation)
 14. [Webhooks](#webhooks)
 15. [Safe retries of paid requests](#safe-retries-of-paid-requests)
 16. [Automatic retries](#automatic-retries)
@@ -331,6 +332,11 @@ task = await client.get_attestation_token(
 result = await client.wait_for_result(task.id, "attestation")
 ```
 
+This call is standalone: the chain is built from the API's own defaults, not
+from a device profile of yours. To get a chain that belongs to the same device
+as your Play Integrity tokens, use the [registrar API](#provider-registrar-api)
+instead.
+
 Only `authkey` is required; omitted fields are filled in by the API. When the
 task is `done`, `AttestationStatusResponse` carries:
 
@@ -373,6 +379,36 @@ profile, Play Integrity tokens and Key Attestation chains. You choose the
 `registrar_session_id` (6–160 characters); every call with that id works on the
 same binding. `provider` names the provider namespace, for example `whatsapp`.
 
+### One device profile for Integrity and Attestation
+
+A binding pins one Android device profile to your session, and both the Play
+Integrity tokens and the Key Attestation chains of that session are issued for
+that profile. The device and build properties the chain attests — Android
+version, security patch level, verified boot values and the package — come from
+the same profile the Integrity tokens are computed on, so the two artifacts
+describe one device rather than two unrelated ones.
+
+What this means for your code:
+
+* `start_registrar` pins the profile. `get_bound_integrity_token` pins one too
+  when the session has none yet, so either call can open a session.
+* `get_bound_attestation_token` never pins one. Call it after the session has a
+  profile, otherwise the API answers HTTP 409 with `PROFILE_NOT_BOUND`. After
+  that, Integrity and Attestation can be requested in any order and as often as
+  you need.
+* `profile_id` names the pinned profile and `device_profile` carries its
+  properties: `model`, `device`, `brand`, `manufacturer`, `product`,
+  `fingerprint`, `build_id`, `android_sdk`, `android_version`, `hardware`,
+  `board`, `total_ram`, `os_patch`, `boot_patch`, `vendor_patch`. Fields the
+  profile does not have are left out. Use them for the device properties your
+  own client reports, so it matches the device the artifacts were issued for.
+* `lease_until` is when the session's hold on that profile expires, as an
+  ISO-8601 time. Every call on the session pushes it further out; a session
+  left idle past it can be given a different profile.
+* A status call that reports `status == "error"` with
+  `message == "PROFILE_MISMATCH"` means the result does not belong to the
+  session's current profile. Start a new session rather than using it.
+
 ```python
 params = await client.get_provider_app_params("whatsapp", "wa")
 print(params.versionCode, params.versionName)
@@ -391,7 +427,7 @@ integrity = await client.get_bound_integrity_status("whatsapp", task.id, "my-ses
 
 att_task = await client.get_bound_attestation_token(
     "whatsapp", "my-session-0001", authkey, "wa", params.versionCode,
-    apk_signature_sha256="<32-byte hex>",
+    apk_signature_sha256="<32-byte hex>",   # optional, filled in by the API when omitted
     enc=None,
 )
 attestation = await client.get_bound_attestation_status(
@@ -414,9 +450,10 @@ attestation = await client.get_bound_attestation_status(
   are), `nativeFieldsStale` (`True` when part of `params` still matches an
   older build, `nativeFieldsVersionCode`).
 * `start_registrar` is idempotent: repeating it for the same session returns
-  the same binding. `RegistrarBindingResponse` carries `status`, `provider`,
-  `appName`, `registrarSessionId`, `profile_id`, `device_profile` (device and
-  build properties), `message`, `detail`.
+  the same binding. `RegistrarBindingResponse` carries `status`,
+  `registrarSessionId`, `profile_id`, `device_profile` (device and build
+  properties), `keyboxDeviceId`, `lease_until`, `message`, `detail`.
+  `provider` and `appName` are not sent by the API and stay `None`.
 * `get_registrar_binding` for an unknown session returns `status ==
   "not_found"` instead of raising.
 * Bound status calls return the response as is, including `error`, `reason`,
@@ -427,9 +464,15 @@ attestation = await client.get_bound_attestation_status(
   responses) set to `True` means that key is no longer available: the next
   attestation task in the session gets a new key and a different
   `keyboxDeviceId`.
+* `apk_signature_sha256` is optional: omitted, the API fills it in for the
+  application's current release.
+* `get_bound_integrity_token` takes no `android_sdk`: in a registrar session
+  the Android API level comes from the bound profile.
 * `provider` must match `^[a-z][a-z0-9_-]{0,63}$`, and session ids, app names
   and nonces must not be empty; `app_version_code` must be 1..2147483647.
   Invalid values raise `InvalidParameterError` before anything is sent.
+* The API accepts `ref` and `webHook` on the registrar create calls; this
+  client does not send them.
 
 ## Webhooks
 
@@ -881,6 +924,10 @@ result = await client.wait_for_result(task.id, "attestation")
 
 `keyboxDeviceId` здесь всегда `None` и оставлен для совместимости.
 
+Этот вызов самостоятельный: цепочка строится на значениях API по умолчанию, а
+не на вашем профиле устройства. Цепочку того же устройства, что и ваши токены
+Play Integrity, даёт [API регистратора](#api-регистратора).
+
 ## reCAPTCHA Mobile
 
 ```python
@@ -915,6 +962,37 @@ API регистратора привязывает несколько резу�
 идентификатором работают с одной привязкой. `provider` — пространство
 провайдера, например `whatsapp`.
 
+### Один профиль устройства для Integrity и аттестации
+
+Привязка закрепляет за сессией один профиль Android-устройства, и токены Play
+Integrity и цепочки Key Attestation этой сессии выпускаются на этот профиль.
+Свойства устройства и сборки, которые подтверждает цепочка — версия Android,
+уровень патча безопасности, значения verified boot, пакет приложения — берутся
+из того же профиля, на котором считаются токены Integrity. Поэтому оба
+результата описывают одно устройство, а не два разных.
+
+Что это значит на практике:
+
+* Профиль закрепляет `start_registrar`, а также `get_bound_integrity_token`,
+  если у сессии профиля ещё нет. Открыть сессию можно любым из двух.
+* `get_bound_attestation_token` профиль не закрепляет. Вызывайте его, когда у
+  сессии уже есть профиль, иначе API ответит HTTP 409 с `PROFILE_NOT_BOUND`.
+  Дальше Integrity и аттестацию можно запрашивать в любом порядке и сколько
+  нужно.
+* `profile_id` называет закреплённый профиль, а `device_profile` несёт его
+  свойства: `model`, `device`, `brand`, `manufacturer`, `product`,
+  `fingerprint`, `build_id`, `android_sdk`, `android_version`, `hardware`,
+  `board`, `total_ram`, `os_patch`, `boot_patch`, `vendor_patch`.
+  Отсутствующие в профиле поля не приходят. Используйте их для свойств
+  устройства, которые сообщает ваш клиент, чтобы они совпадали с устройством
+  выданных результатов.
+* `lease_until` — время (ISO-8601), до которого профиль закреплён за сессией.
+  Каждый вызов сессии продлевает его; простоявшая дольше сессия может получить
+  другой профиль.
+* `status == "error"` с `message == "PROFILE_MISMATCH"` в ответе статуса
+  значит, что результат не принадлежит текущему профилю сессии. Заводите новую
+  сессию, а не используйте такой результат.
+
 ```python
 params = await client.get_provider_app_params("whatsapp", "wa")
 print(params.versionCode, params.versionName)
@@ -933,7 +1011,7 @@ integrity = await client.get_bound_integrity_status("whatsapp", task.id, "my-ses
 
 att_task = await client.get_bound_attestation_token(
     "whatsapp", "my-session-0001", authkey, "wa", params.versionCode,
-    apk_signature_sha256="<32 байта hex>",
+    apk_signature_sha256="<32 байта hex>",  # необязательно, API подставит сам
     enc=None,
 )
 attestation = await client.get_bound_attestation_status(
@@ -948,9 +1026,10 @@ attestation = await client.get_bound_attestation_status(
   `nativeFieldsStale` (`True`, если часть `params` ещё соответствует более
   старой сборке `nativeFieldsVersionCode`).
 * `start_registrar` идемпотентен: повтор для той же сессии возвращает ту же
-  привязку. `RegistrarBindingResponse` содержит `status`, `provider`,
-  `appName`, `registrarSessionId`, `profile_id`, `device_profile` (свойства
-  устройства и сборки), `message`, `detail`.
+  привязку. `RegistrarBindingResponse` содержит `status`,
+  `registrarSessionId`, `profile_id`, `device_profile` (свойства устройства и
+  сборки), `keyboxDeviceId`, `lease_until`, `message`, `detail`. `provider` и
+  `appName` API не отдаёт, они остаются `None`.
 * `get_registrar_binding` для неизвестной сессии возвращает
   `status == "not_found"`, а не исключение.
 * Статусы привязанных задач возвращаются как есть, вместе с `error`, `reason`,
@@ -961,9 +1040,15 @@ attestation = await client.get_bound_attestation_status(
   (`rebindRequired` в старых ответах), равный `True`, значит: ключ больше
   недоступен, следующая задача аттестации в этой сессии получит новый ключ и
   другой `keyboxDeviceId`.
+* `apk_signature_sha256` необязателен: без него API подставит подпись текущего
+  релиза приложения.
+* У `get_bound_integrity_token` нет `android_sdk`: в сессии регистратора
+  уровень Android API берётся из привязанного профиля.
 * `provider` должен подходить под `^[a-z][a-z0-9_-]{0,63}$`, идентификатор
   сессии, имя приложения и nonce не могут быть пустыми, `app_version_code` —
   1..2147483647. Неверные значения дают `InvalidParameterError` до отправки.
+* API принимает `ref` и `webHook` у создающих вызовов регистратора, этот клиент
+  их не отправляет.
 
 ## Вебхуки
 
