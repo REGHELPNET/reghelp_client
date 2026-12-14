@@ -12,6 +12,7 @@ from .exceptions import (
     InsufficientFundsError,
     InvalidParameterError,
     MaintenanceModeError,
+    NetworkError,
     RateLimitError,
     RegHelpError,
     ServiceDisabledError,
@@ -37,6 +38,7 @@ from .models import (
     ProxyType,
     PushListResponse,
     PushStatusResponse,
+    PushStatusType,
     RecaptchaMobileStatusResponse,
     ReceivedPush,
     RegistrarBindingResponse,
@@ -45,7 +47,10 @@ from .models import (
     VoipStatusResponse,
 )
 
-__version__ = "1.11.3"
+# TimeoutError stays in reghelp_client.exceptions: exported here, it would
+# shadow the built-in TimeoutError after `from reghelp_client import *`.
+
+__version__ = "1.12.0"
 __all__ = [
     "RegHelpClient",
     "BalanceResponse",
@@ -62,6 +67,7 @@ __all__ = [
     "EmailType",
     "PushListResponse",
     "PushStatusResponse",
+    "PushStatusType",
     "ReceivedPush",
     "EmailStatusResponse",
     "EmailStockResponse",
@@ -81,4 +87,5 @@ __all__ = [
     "ExternalServiceError",
     "InsufficientFundsError",
     "UnauthorizedError",
+    "NetworkError",
 ]

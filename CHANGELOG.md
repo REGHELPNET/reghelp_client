@@ -1,6 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2026-12-14
+
+### Added
+
+- `NetworkError` and `PushStatusType` are exported from `reghelp_client`, so
+  `from reghelp_client import NetworkError, PushStatusType` works. The old
+  imports from `reghelp_client.exceptions` and `reghelp_client.models` keep
+  working.
+
+### Fixed
+
+- `ProxyConfig.password` is limited to 128 characters, the API's limit. A
+  longer password used to pass validation and the API refused the request; now
+  `ProxyConfig` raises `pydantic.ValidationError` when it is created.
 
 ### Documentation
 
@@ -9,17 +22,13 @@
   and webhooks. Release notes now live only in this file.
 - The README no longer lists environment variables: the client never read
   them. Pass the API key to `RegHelpClient` yourself.
-- Examples import `NetworkError`, `TimeoutError` and `PushStatusType` from
-  `reghelp_client.exceptions` / `reghelp_client.models`, where they are
-  defined; the package root does not export them.
-- The reCAPTCHA Mobile proxy password is documented with the API limit of 128
-  characters.
+- Examples import `NetworkError` and `PushStatusType` from `reghelp_client`.
+  `TimeoutError` stays in `reghelp_client.exceptions` only, so that
+  `from reghelp_client import *` does not shadow the built-in `TimeoutError`.
 - Docstrings describe the API contract only.
 - `basic_usage.py` catches the client's own `TimeoutError` (it caught
   `asyncio.TimeoutError`, which the client never raises) and reads
   notifications received on the token.
-
-No code behaviour changed.
 
 ## [1.11.3] - 2026-12-14
 

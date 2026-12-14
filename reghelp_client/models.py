@@ -348,7 +348,7 @@ class ProxyConfig(BaseModel):
     address: str = Field(..., min_length=1, max_length=255, description="Proxy address")
     port: int = Field(..., ge=1, le=65535, description="Proxy port")
     login: Optional[str] = Field(None, max_length=128, description="Proxy login")
-    password: Optional[str] = Field(None, max_length=256, description="Proxy password")
+    password: Optional[str] = Field(None, max_length=128, description="Proxy password")
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for request parameters."""

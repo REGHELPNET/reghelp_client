@@ -1,7 +1,7 @@
 # REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.11.3-green.svg)
+![Version](https://img.shields.io/badge/version-1.12.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
@@ -165,7 +165,7 @@ if status.status == "done":
 ### Reporting a token that did not work
 
 ```python
-from reghelp_client.models import PushStatusType
+from reghelp_client import PushStatusType
 
 accepted = await client.set_push_status(
     task_id=task.id,
@@ -359,6 +359,9 @@ result = await client.wait_for_result(task.id, "recaptcha")
 print(result.token)
 ```
 
+A `ProxyConfig` with a password longer than 128 characters raises
+`pydantic.ValidationError` when it is created, before any request.
+
 ## Provider registrar API
 
 The registrar API ties several artifacts to one session that you own: a device
@@ -441,7 +444,7 @@ same key with different parameters is rejected.
 
 ```python
 from uuid import uuid4
-from reghelp_client.exceptions import NetworkError
+from reghelp_client import NetworkError
 
 intent_id = str(uuid4())
 try:
@@ -498,22 +501,24 @@ All exceptions derive from `RegHelpError` (`message`, `status_code`).
 | `MaintenanceModeError` | `MAINTENANCE_MODE`. |
 | `ExternalServiceError` | `EXTERNAL_ERROR` or `UPSTREAM_ERROR`, the request could not be completed. |
 | `ServiceUnavailableError` | Temporary HTTP 503 on a status read after all retries (`retry_after`). Subclass of `ExternalServiceError`. |
-| `reghelp_client.exceptions.NetworkError` | Connection failed after all retries (`original_error`). |
+| `NetworkError` | Connection failed after all retries (`original_error`). |
 | `reghelp_client.exceptions.TimeoutError` | Request timed out after all retries, or `wait_for_result` / `wait_for_push` ran out of time (`timeout`). |
 
-`NetworkError` and `TimeoutError` are imported from `reghelp_client.exceptions`;
-everything else is also exported from `reghelp_client`.
+`TimeoutError` is imported from `reghelp_client.exceptions` only, so that
+`from reghelp_client import *` does not shadow the built-in `TimeoutError`.
+Everything else, `NetworkError` included, is also exported from
+`reghelp_client`.
 
 ```python
 import asyncio
 from reghelp_client import (
     InsufficientFundsError,
+    NetworkError,
     RateLimitError,
     RegHelpError,
     ServiceUnavailableError,
     UnauthorizedError,
 )
-from reghelp_client.exceptions import NetworkError
 
 try:
     task = await client.get_push_token("tgiOS", AppDevice.IOS)
@@ -699,7 +704,7 @@ if status.status == "done":
 ### Отметка неработающего токена
 
 ```python
-from reghelp_client.models import PushStatusType
+from reghelp_client import PushStatusType
 
 accepted = await client.set_push_status(
     task_id=task.id,
@@ -891,6 +896,9 @@ result = await client.wait_for_result(task.id, "recaptcha")
 print(result.token)
 ```
 
+`ProxyConfig` с паролем длиннее 128 символов бросает
+`pydantic.ValidationError` уже при создании, до запроса.
+
 ## API регистратора
 
 API регистратора привязывает несколько результатов к одной вашей сессии:
@@ -966,7 +974,7 @@ attestation = await client.get_bound_attestation_status(
 
 ```python
 from uuid import uuid4
-from reghelp_client.exceptions import NetworkError
+from reghelp_client import NetworkError
 
 intent_id = str(uuid4())
 try:
@@ -1023,22 +1031,23 @@ HTTP 503 повторяется только на чтениях, которые
 | `MaintenanceModeError` | `MAINTENANCE_MODE`. |
 | `ExternalServiceError` | `EXTERNAL_ERROR` или `UPSTREAM_ERROR`, запрос не удалось выполнить. |
 | `ServiceUnavailableError` | Временный HTTP 503 на чтении статуса после всех повторов (`retry_after`). Наследник `ExternalServiceError`. |
-| `reghelp_client.exceptions.NetworkError` | Соединение не удалось после всех повторов (`original_error`). |
+| `NetworkError` | Соединение не удалось после всех повторов (`original_error`). |
 | `reghelp_client.exceptions.TimeoutError` | Таймаут запроса после всех повторов или истёк `timeout` у `wait_for_result` / `wait_for_push` (`timeout`). |
 
-`NetworkError` и `TimeoutError` импортируются из `reghelp_client.exceptions`,
-остальные есть и в корне `reghelp_client`.
+`TimeoutError` импортируется только из `reghelp_client.exceptions`, чтобы
+`from reghelp_client import *` не перекрывал встроенный `TimeoutError`.
+Остальные, включая `NetworkError`, есть и в корне `reghelp_client`.
 
 ```python
 import asyncio
 from reghelp_client import (
     InsufficientFundsError,
+    NetworkError,
     RateLimitError,
     RegHelpError,
     ServiceUnavailableError,
     UnauthorizedError,
 )
-from reghelp_client.exceptions import NetworkError
 
 try:
     task = await client.get_push_token("tgiOS", AppDevice.IOS)
