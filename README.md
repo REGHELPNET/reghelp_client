@@ -1,7 +1,7 @@
 # REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.12.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.13.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
@@ -295,6 +295,7 @@ task = await client.get_integrity_token(
     nonce=nonce,
     app_version_code=12345,                 # required: versionCode of the target APK
     token_type=IntegrityTokenType.STD,      # optional, see below
+    android_sdk=35,                         # optional: matching Android API level
     request_id="stable-operation-id",
 )
 result = await client.wait_for_result(task.id, "integrity")
@@ -307,6 +308,9 @@ print(result.token)
   Play Integrity request; pass `IntegrityTokenType.STD` (or `"std"`,
   `"standard"`, `"express"`) for a standard request. Other values raise
   `InvalidParameterError` before anything is sent.
+* `android_sdk`: optional integer from 1 to 100. A matching Integrity profile
+  is required; if none is available, the API returns HTTP 409 with
+  `INTEGRITY_SDK_UNAVAILABLE`. Omit it to use the default profile selection.
 
 Supported applications and their `cloudProjectNumber` are listed at
 <https://reghelp.net/api-docs>.
@@ -832,6 +836,7 @@ task = await client.get_integrity_token(
     nonce=nonce,
     app_version_code=12345,                 # обязательно: versionCode целевого APK
     token_type=IntegrityTokenType.STD,      # необязательно, см. ниже
+    android_sdk=35,                         # необязательно: Android API level профиля
     request_id="stable-operation-id",
 )
 result = await client.wait_for_result(task.id, "integrity")
@@ -844,6 +849,9 @@ print(result.token)
   классического запроса Play Integrity; `IntegrityTokenType.STD` (или `"std"`,
   `"standard"`, `"express"`) — для стандартного. Другие значения дают
   `InvalidParameterError` до отправки запроса.
+* `android_sdk`: необязательное целое от 1 до 100. Если подходящего профиля
+  нет, API вернёт HTTP 409 с `INTEGRITY_SDK_UNAVAILABLE`. Без параметра
+  действует обычный выбор профиля.
 
 Поддерживаемые приложения и их `cloudProjectNumber` —
 <https://reghelp.net/api-docs>.

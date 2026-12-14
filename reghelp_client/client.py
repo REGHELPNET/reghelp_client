@@ -961,6 +961,7 @@ class RegHelpClient:
         webhook: Optional[str] = None,
         token_type: Optional[Union[IntegrityTokenType, str]] = None,
         request_id: Optional[str] = None,
+        android_sdk: Optional[int] = None,
     ) -> TokenResponse:
         """
         Get Google Play Integrity token.
@@ -979,6 +980,9 @@ class RegHelpClient:
                 :attr:`IntegrityTokenType.CLASSIC` for a classic request. Pass
                 :attr:`IntegrityTokenType.STD` (or "std", "standard",
                 "express") for a standard request.
+            android_sdk: Optional Android API level (1..100). When supplied,
+                the task uses a matching Integrity profile or the API returns
+                ``INTEGRITY_SDK_UNAVAILABLE``.
 
         Returns:
             Information about the created task.
@@ -989,6 +993,10 @@ class RegHelpClient:
             raise InvalidParameterError(
                 "app_version_code must be in range 1..2_147_483_647"
             )
+        if android_sdk is not None and (
+            type(android_sdk) is not int or not 1 <= android_sdk <= 100
+        ):
+            raise InvalidParameterError("android_sdk must be an int in range 1..100")
 
         params: Dict[str, Any] = {
             "appName": app_name,
@@ -1018,6 +1026,9 @@ class RegHelpClient:
             params["ref"] = ref
         if webhook:
             params["webHook"] = webhook
+
+        if android_sdk is not None:
+            params["androidSdk"] = android_sdk
 
         data = await self._make_request(
             "/integrity/getToken",

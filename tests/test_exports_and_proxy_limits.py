@@ -19,6 +19,7 @@ from reghelp_client import (
     exceptions,
     models,
 )
+from reghelp_client.exceptions import InvalidParameterError
 
 
 def test_network_error_exported_from_root() -> None:
@@ -87,4 +88,25 @@ async def test_proxy_password_limit_sends_nothing() -> None:
 
 
 def test_version_bumped() -> None:
-    assert reghelp_client.__version__ == "1.12.0"
+    assert reghelp_client.__version__ == "1.13.0"
+
+
+async def test_integrity_android_sdk_is_optional_and_forwarded() -> None:
+    calls: List[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={"id": "task", "service": "tg", "product": "integrity",
+                                         "price": 1, "balance": 9, "status": "success"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        async with RegHelpClient("test-key", http_client=http) as client:
+            args = ("tg", AppDevice.ANDROID, "YWJjZGVmZ2hpamts", 1)
+            await client.get_integrity_token(*args)
+            await client.get_integrity_token(*args, android_sdk=35)
+            for value in (0, 101, "35", True):
+                with pytest.raises(InvalidParameterError):
+                    await client.get_integrity_token(*args, android_sdk=value)
+    assert len(calls) == 2
+    assert "androidSdk" not in calls[0].url.params
+    assert calls[1].url.params["androidSdk"] == "35"

@@ -50,7 +50,7 @@ from .models import (
 # TimeoutError stays in reghelp_client.exceptions: exported here, it would
 # shadow the built-in TimeoutError after `from reghelp_client import *`.
 
-__version__ = "1.12.0"
+__version__ = "1.13.0"
 __all__ = [
     "RegHelpClient",
     "BalanceResponse",

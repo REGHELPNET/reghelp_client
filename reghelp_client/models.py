@@ -407,6 +407,10 @@ class IntegrityRequest(BaseModel):
             "pass 'std' for a standard request."
         ),
     )
+    android_sdk: Optional[int] = Field(
+        None, ge=1, le=100, strict=True, alias="androidSdk",
+        description="Optional Android API level of the Integrity profile.",
+    )
     ref: Optional[str] = Field(None, description="Referral code")
     webhook: Optional[HttpUrl] = Field(None, description="Webhook URL")
 

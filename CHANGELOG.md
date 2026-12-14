@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.13.0] - 2026-12-14
+
+### Added
+
+- `get_integrity_token(..., android_sdk=35)` optionally selects an Android API
+  level. The client validates 1..100 and sends `androidSdk`; when no matching
+  Integrity profile is available, the API returns HTTP 409
+  `INTEGRITY_SDK_UNAVAILABLE`. Existing calls keep the default selection.
+- `IntegrityRequest.android_sdk` (`androidSdk` alias) models the same option.
+
 ## [1.12.0] - 2026-12-14
 
 ### Added
