@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.11.1] - 2026-12-14
+
+### Documentation
+
+- Say what decides whether a received push is readable. `account.registerDevice`
+  takes a `secret`: register the token without one, as plain APNs
+  (`token_type=1`) allows, and Telegram sends the alert in the clear with the
+  code in `aps.alert`; register it with a 256-byte key -- mandatory for FCM
+  (`token_type=2`) and VoIP (`token_type=9`), and always present in the official
+  clients -- and Telegram encrypts the body: the ciphertext arrives in a `p`
+  field, next to whatever the transport adds of its own (`google.c.sender.id` on
+  FCM). We never see that key and cannot decrypt for you. A readable alert is a
+  property of the registration, not of the platform.
+- `ReceivedPush.pushType` is an APNs field and is absent on FCM;
+  `messageId` is hex on APNs and the transport's own id on FCM.
+- README links the endpoint reference at
+  <https://reghelp.net/api-docs#push-getpushes>.
+
+No code changed in this release.
+
 ## [1.11.0] - 2026-12-13
 
 ### Added
