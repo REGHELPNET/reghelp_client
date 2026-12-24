@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.15.0] - 2026-12-24
+
+### Added
+
+- Six `get_universal_*` / `start_universal_registrar` methods for the
+  `/registrar` API. One `registrar_session_id` links a device profile,
+  Standard or Classic Play Integrity, and Key Attestation for any connected app.
+- Standard Integrity sends `requestHash` (or `nonce`); Classic sends `nonce`.
+  App version, reference, webhook and idempotency key are optional.
+- Universal attestation forwards Base64 `enc` up to 16,384 characters and
+  exposes the resulting body signature as `BoundAttestationStatusResponse.sign`.
+
+### Verified
+
+- The universal and existing WhatsApp attestation methods preserve an
+  8,192-character `enc` and parse `sign` from `getStatus`.
+- Existing provider-scoped registrar methods and signatures remain available.
+
 ## [1.14.0] - 2026-12-14
 
 ### Added

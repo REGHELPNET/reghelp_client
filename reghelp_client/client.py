@@ -436,6 +436,150 @@ class RegHelpClient:
         data = await self._make_request("/balance")
         return BalanceResponse(**data)
 
+    # Universal registrar operations
+    async def start_universal_registrar(
+        self,
+        registrar_session_id: str,
+        app_name: str,
+        app_version_code: Optional[int] = None,
+        *,
+        request_id: Optional[str] = None,
+    ) -> RegistrarBindingResponse:
+        """Bind one device profile for Integrity and Attestation under ``/registrar``."""
+        params: Dict[str, Any] = {
+            "registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id"),
+            "appName": self._required_text(app_name, "app_name"),
+        }
+        if app_version_code is not None:
+            params["appVersionCode"] = self._positive_version_code(app_version_code)
+        data = await self._make_request(
+            "/registrar/start", params, headers=self._idempotency_headers(request_id)
+        )
+        return RegistrarBindingResponse(**data)
+
+    async def get_universal_registrar_binding(
+        self, registrar_session_id: str
+    ) -> RegistrarBindingResponse:
+        """Read an existing universal binding; an unknown session returns HTTP 404."""
+        data = await self._make_request(
+            "/registrar/getBinding",
+            {"registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id")},
+            allow_error_status=True,
+        )
+        return RegistrarBindingResponse(**data)
+
+    async def get_universal_integrity_token(
+        self,
+        registrar_session_id: str,
+        *,
+        app_name: Optional[str] = None,
+        request_hash: Optional[str] = None,
+        nonce: Optional[str] = None,
+        app_version_code: Optional[int] = None,
+        token_type: Union[IntegrityTokenType, str] = IntegrityTokenType.STD,
+        ref: Optional[str] = None,
+        webhook: Optional[str] = None,
+        request_id: Optional[str] = None,
+    ) -> BoundArtifactTaskResponse:
+        """Create a Standard or Classic Integrity task on the universal binding."""
+        raw_type = token_type.value if isinstance(token_type, IntegrityTokenType) else str(token_type)
+        mode = raw_type.strip().lower()
+        if mode in {"std", "standard", "express"}:
+            mode = "std"
+            if not (request_hash or nonce):
+                raise InvalidParameterError("request_hash or nonce is required for Standard Integrity")
+        elif mode in {"classic", "default"}:
+            mode = "classic"
+            if not nonce:
+                raise InvalidParameterError("nonce is required for Classic Integrity")
+        else:
+            raise InvalidParameterError("token_type must be 'std' or 'classic'")
+        params: Dict[str, Any] = {
+            "registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id"),
+            "type": mode,
+        }
+        if app_name is not None:
+            params["appName"] = self._required_text(app_name, "app_name")
+        if request_hash is not None:
+            params["requestHash"] = self._required_text(request_hash, "request_hash")
+        if nonce is not None:
+            params["nonce"] = self._required_text(nonce, "nonce")
+        if app_version_code is not None:
+            params["appVersionCode"] = self._positive_version_code(app_version_code)
+        if ref is not None:
+            params["ref"] = ref
+        if webhook is not None:
+            params["webHook"] = webhook
+        data = await self._make_request(
+            "/registrar/integrity/getToken", params,
+            headers=self._idempotency_headers(request_id),
+        )
+        return BoundArtifactTaskResponse(**data)
+
+    async def get_universal_integrity_status(
+        self, task_id: str, registrar_session_id: str
+    ) -> BoundIntegrityStatusResponse:
+        """Poll a universal Integrity task, including its error payload."""
+        task = self._required_text(task_id, "task_id")
+        data = await self._make_request(
+            "/registrar/integrity/getStatus",
+            {"id": task, "registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id")},
+            task_id=task,
+            allow_error_status=True,
+        )
+        return BoundIntegrityStatusResponse(**data)
+
+    async def get_universal_attestation_token(
+        self,
+        registrar_session_id: str,
+        authkey: str,
+        *,
+        app_name: Optional[str] = None,
+        app_version_code: Optional[int] = None,
+        apk_signature_sha256: Optional[str] = None,
+        enc: Optional[str] = None,
+        ref: Optional[str] = None,
+        webhook: Optional[str] = None,
+        request_id: Optional[str] = None,
+    ) -> BoundArtifactTaskResponse:
+        """Create a universal Key Attestation task, optionally signing ``enc``."""
+        params: Dict[str, Any] = {
+            "registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id"),
+            "authkey": self._required_text(authkey, "authkey"),
+        }
+        if app_name is not None:
+            params["appName"] = self._required_text(app_name, "app_name")
+        if app_version_code is not None:
+            params["appVersionCode"] = self._positive_version_code(app_version_code)
+        if apk_signature_sha256 is not None:
+            params["apkSignatureSha256"] = apk_signature_sha256
+        if enc is not None:
+            if len(enc) > 16384:
+                raise InvalidParameterError("enc must be at most 16384 characters")
+            params["enc"] = enc
+        if ref is not None:
+            params["ref"] = ref
+        if webhook is not None:
+            params["webHook"] = webhook
+        data = await self._make_request(
+            "/registrar/attestation/getToken", params,
+            headers=self._idempotency_headers(request_id),
+        )
+        return BoundArtifactTaskResponse(**data)
+
+    async def get_universal_attestation_status(
+        self, task_id: str, registrar_session_id: str
+    ) -> BoundAttestationStatusResponse:
+        """Poll a universal Key Attestation task for the chain and optional sign."""
+        task = self._required_text(task_id, "task_id")
+        data = await self._make_request(
+            "/registrar/attestation/getStatus",
+            {"id": task, "registrarSessionId": self._required_text(registrar_session_id, "registrar_session_id")},
+            task_id=task,
+            allow_error_status=True,
+        )
+        return BoundAttestationStatusResponse(**data)
+
     # Provider registrar operations
     async def get_provider_app_params(
         self,

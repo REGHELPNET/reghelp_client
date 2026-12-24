@@ -1,13 +1,13 @@
 # REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.14.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.15.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
 push and VoIP push tokens, notifications received on an issued token, iCloud and
 Gmail addresses with verification codes, Google Play Integrity tokens, Android
-Key Attestation, reCAPTCHA Mobile and the provider registrar API.
+Key Attestation, reCAPTCHA Mobile and the universal and provider registrar APIs.
 
 ```bash
 pip install reghelp-client
@@ -29,13 +29,14 @@ pip install reghelp-client
 10. [Play Integrity](#play-integrity)
 11. [Android Key Attestation](#android-key-attestation)
 12. [reCAPTCHA Mobile](#recaptcha-mobile)
-13. [Provider registrar API](#provider-registrar-api)
+13. [Universal registrar API](#universal-registrar-api)
+14. [Provider registrar API](#provider-registrar-api)
     — [One device profile for Integrity and Attestation](#one-device-profile-for-integrity-and-attestation)
-14. [Webhooks](#webhooks)
-15. [Safe retries of paid requests](#safe-retries-of-paid-requests)
-16. [Automatic retries](#automatic-retries)
-17. [Errors](#errors)
-18. [Logging](#logging)
+15. [Webhooks](#webhooks)
+16. [Safe retries of paid requests](#safe-retries-of-paid-requests)
+17. [Automatic retries](#automatic-retries)
+18. [Errors](#errors)
+19. [Logging](#logging)
 
 ## Quick start
 
@@ -371,6 +372,48 @@ print(result.token)
 
 A `ProxyConfig` with a password longer than 128 characters raises
 `pydantic.ValidationError` when it is created, before any request.
+
+## Universal registrar API
+
+Use `/registrar/*` for any connected Android app with Integrity and
+Attestation enabled. One `registrar_session_id` (6–160 characters) holds the
+device profile for both task types. `start_universal_registrar` binds it;
+`get_universal_integrity_token` can also open a session when you provide
+`app_name`. Attestation requires an existing binding.
+
+```python
+session = "my-session-0001"
+binding = await client.start_universal_registrar(session, "wa")
+integrity_task = await client.get_universal_integrity_token(
+    session, request_hash=request_hash, token_type="std",
+)
+integrity = await client.get_universal_integrity_status(integrity_task.id, session)
+
+attestation_task = await client.get_universal_attestation_token(
+    session, authkey, enc=body_base64,
+)
+attestation = await client.get_universal_attestation_status(attestation_task.id, session)
+# Poll both status methods until status is "done" or "error".
+# On done, attestation.authorization is the chain and attestation.sign signs enc.
+```
+
+For Classic Integrity, pass `nonce=...` and `token_type="classic"` instead of
+`request_hash`. The optional `app_version_code` checks the chosen app build.
+Integrity and Attestation create calls also accept `ref`, `webhook` and
+`request_id`. `enc` is a Base64 query value; the API accepts at most **16,384
+characters**, including an 8,192-character body. The HTTP client URL-encodes
+it. An unknown binding returns HTTP 404. Status calls require the same session
+and task ID. The older `/{provider}/*` methods below remain available and use
+their own bindings.
+
+| Method | Endpoint | Returns |
+|--------|----------|---------|
+| `start_universal_registrar(session, app_name, app_version_code=None)` | `/registrar/start` | `RegistrarBindingResponse` |
+| `get_universal_registrar_binding(session)` | `/registrar/getBinding` | `RegistrarBindingResponse` |
+| `get_universal_integrity_token(session, *, request_hash, token_type="std", ...)` | `/registrar/integrity/getToken` | `BoundArtifactTaskResponse` |
+| `get_universal_integrity_status(task_id, session)` | `/registrar/integrity/getStatus` | `BoundIntegrityStatusResponse` |
+| `get_universal_attestation_token(session, authkey, *, enc=None, ...)` | `/registrar/attestation/getToken` | `BoundArtifactTaskResponse` |
+| `get_universal_attestation_status(task_id, session)` | `/registrar/attestation/getStatus` | `BoundAttestationStatusResponse` |
 
 ## Provider registrar API
 
@@ -953,6 +996,24 @@ print(result.token)
 
 `ProxyConfig` с паролем длиннее 128 символов бросает
 `pydantic.ValidationError` уже при создании, до запроса.
+
+## Универсальный API регистратора
+
+Методы `/registrar/*` работают для любого подключённого Android-приложения,
+у которого включены Integrity и Attestation. Один `registrar_session_id`
+закрепляет профиль для обеих задач. Вызовите
+`start_universal_registrar(session, app_name)`, затем
+`get_universal_integrity_token(session, request_hash=..., token_type="std")`
+и `get_universal_attestation_token(session, authkey, enc=body_base64)`.
+Опросите соответствующие `get_universal_*_status(task_id, session)` до
+`done` или `error`. При `done` поле `authorization` содержит цепочку, а
+`sign` — подпись переданного `enc`.
+
+Для Classic используйте `nonce=...` и `token_type="classic"`. Версия
+приложения необязательна. `enc` передаётся в Base64 и может содержать до
+**16 384 символов**; тело длиной 8192 символа проходит без обрезки.
+Таблица всех шести методов приведена в [английской части](#universal-registrar-api).
+Старые методы с `provider` продолжают работать со своими привязками.
 
 ## API регистратора
 
