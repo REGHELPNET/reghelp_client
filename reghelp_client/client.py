@@ -1096,7 +1096,9 @@ class RegHelpClient:
             task_id: Task ID
 
         Returns:
-            Task status with verification code
+            Task status with verification code. When the code did not arrive
+            in time the task ends with ``message == "TIMEOUT"`` and ``status``
+            either ``timeout`` or ``error``; handle both the same way.
         """
         data = await self._make_request(
             "/email/getStatus",
@@ -1397,10 +1399,14 @@ class RegHelpClient:
             poll_interval: Interval between checks in seconds
 
         Returns:
-            Task result (even if status=ERROR)
+            Task result once the status is final: ``done``, ``error`` or
+            ``timeout``. A failed task is returned, not raised: check
+            ``status`` and read ``message``. ``timeout`` is reported only for
+            email tasks whose code did not arrive in time.
 
         Raises:
-            TimeoutError: If task didn't complete within specified time
+            TimeoutError: If the wait itself ran out of ``timeout`` before the
+                task reached a final status
             RegHelpError: For other errors
 
         A temporary HTTP 503 from the status endpoint does not end the wait:
@@ -1453,7 +1459,7 @@ class RegHelpClient:
 
             last_unavailable = None
 
-            if status_response.status in {TaskStatus.DONE, TaskStatus.ERROR}:
+            if TaskStatus(status_response.status).is_final:
                 return cast(
                     Union[
                         PushStatusResponse,

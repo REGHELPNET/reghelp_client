@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.16.0] - 2026-12-31
+
+### Added
+
+- `TaskStatus.TIMEOUT` (`"timeout"`): the final status of an email task whose
+  verification code did not arrive in time. `message` is `"TIMEOUT"`. Handle it
+  the same way as `error`. Other services do not report this status.
+- `TaskStatus.is_final`: true for `done`, `error` and `timeout`.
+
+### Fixed
+
+- `get_email_status` and `wait_for_result` raised a pydantic `ValidationError`
+  on an email task with status `timeout`. `get_email_status` now returns the
+  response like any other status, and `wait_for_result` returns it at once, as
+  it does for `error`.
+
+### Upgrade note
+
+- Code that treats only `done` and `error` as final should include `timeout`,
+  or use `TaskStatus.is_final`. An email task whose code did not arrive in time
+  can end with either `timeout` or `error`; `message` is `"TIMEOUT"` in both.
+
 ## [1.15.0] - 2026-12-24
 
 ### Added

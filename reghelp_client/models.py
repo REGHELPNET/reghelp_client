@@ -13,7 +13,12 @@ from typing_extensions import Literal
 
 
 class TaskStatus(str, Enum):
-    """Task statuses."""
+    """Task statuses.
+
+    ``DONE``, ``ERROR`` and ``TIMEOUT`` are final (see :attr:`is_final`).
+    ``TIMEOUT`` is reported only for email tasks, when the verification code
+    did not arrive in time; handle it the same way as ``ERROR``.
+    """
 
     WAIT = "wait"
     PENDING = "pending"
@@ -22,6 +27,15 @@ class TaskStatus(str, Enum):
     PROCESSING = "processing"
     DONE = "done"
     ERROR = "error"
+    TIMEOUT = "timeout"
+
+    @property
+    def is_final(self) -> bool:
+        """True when the task will not change any more."""
+        return self in _FINAL_TASK_STATUSES
+
+
+_FINAL_TASK_STATUSES = frozenset({TaskStatus.DONE, TaskStatus.ERROR, TaskStatus.TIMEOUT})
 
 
 class ProxyType(str, Enum):
@@ -311,7 +325,12 @@ class EmailGetResponse(BaseResponse):
 
 
 class EmailStatusResponse(BaseStatusResponse):
-    """Status of email task."""
+    """Status of email task.
+
+    ``code`` is set when ``status`` is ``done``. A task whose code did not
+    arrive in time ends with ``message == "TIMEOUT"`` and ``status`` either
+    ``timeout`` or ``error``; both are final.
+    """
 
     email: Optional[str] = Field(None, description="Email address")
     code: Optional[str] = Field(None, description="Verification code")

@@ -1,7 +1,7 @@
 # REGHelp Python Client
 
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![Version](https://img.shields.io/badge/version-1.15.0-green.svg)
+![Version](https://img.shields.io/badge/version-1.16.0-green.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Asynchronous Python client for the REGHelp Key API (`https://api.reghelp.net`):
@@ -110,11 +110,13 @@ Every paid service works the same way:
    [webhook](#webhooks).
 
 Task statuses (`TaskStatus`): `wait`, `pending`, `submitted`, `running`,
-`processing`, `done`, `error`. Only `done` and `error` are final.
+`processing`, `done`, `error`, `timeout`. Only `done`, `error` and `timeout`
+are final (`TaskStatus.is_final`). `timeout` is reported only for
+[email](#email) tasks; handle it the same way as `error`.
 
-A status call returns the response as is, even when `status` is `error`: check
-`status` and read `message` for the reason. It raises only when the request
-itself fails (see [Errors](#errors)).
+A status call returns the response as is, even when `status` is `error` or
+`timeout`: check `status` and read `message` for the reason. It raises only
+when the request itself fails (see [Errors](#errors)).
 
 ```python
 result = await client.wait_for_result(
@@ -125,9 +127,12 @@ result = await client.wait_for_result(
 )
 ```
 
-`wait_for_result` returns once the task reaches `done` or `error`. When
-`timeout` runs out first it raises `reghelp_client.exceptions.TimeoutError`;
-the task keeps running, and you can read it later with `get_*_status`.
+`wait_for_result` returns once the task reaches a final status. When the
+`timeout` argument runs out first it raises
+`reghelp_client.exceptions.TimeoutError`; the task keeps running, and you can
+read it later with `get_*_status`. That exception is about the wait itself and
+is unrelated to the `timeout` task status, which is returned like any other
+final status.
 
 ## Balance
 
@@ -282,6 +287,17 @@ Application codes: `tg` (Telegram), `ig` (Instagram), `wa` (WhatsApp);
 
 `EmailGetResponse` carries `id`, `email`, `service`, `product`, `price`,
 `balance`. `EmailStatusResponse` adds `email` and `code` to the task status.
+
+When the code does not arrive in time, the task ends with
+`message == "TIMEOUT"` and `status` either `timeout` or `error`. Both are
+final and `code` stays empty, so check for `done` before reading it:
+
+```python
+if email_status.status == TaskStatus.DONE:
+    print(email_status.code)
+else:  # TaskStatus.ERROR or TaskStatus.TIMEOUT
+    print("no code:", email_status.message)
+```
 
 ## Play Integrity
 
@@ -736,11 +752,13 @@ client = RegHelpClient(
    `wait_for_result(task_id, service)` или приходит [вебхуком](#вебхуки).
 
 Статусы задачи (`TaskStatus`): `wait`, `pending`, `submitted`, `running`,
-`processing`, `done`, `error`. Конечные — только `done` и `error`.
+`processing`, `done`, `error`, `timeout`. Конечные — только `done`, `error` и
+`timeout` (`TaskStatus.is_final`). Статус `timeout` бывает только у задач
+[почты](#почта); обращайтесь с ним так же, как с `error`.
 
-Метод статуса возвращает ответ как есть, даже при `status == "error"`:
-проверяйте `status`, причина лежит в `message`. Исключение бывает, только если
-не удался сам запрос (см. [Ошибки](#ошибки)).
+Метод статуса возвращает ответ как есть, даже при `status == "error"` или
+`"timeout"`: проверяйте `status`, причина лежит в `message`. Исключение бывает,
+только если не удался сам запрос (см. [Ошибки](#ошибки)).
 
 ```python
 result = await client.wait_for_result(
@@ -751,10 +769,12 @@ result = await client.wait_for_result(
 )
 ```
 
-`wait_for_result` возвращает ответ, когда задача дошла до `done` или `error`.
-Если раньше истёк `timeout`, бросается `reghelp_client.exceptions.TimeoutError`;
-задача при этом продолжает выполняться, её можно прочитать позже через
-`get_*_status`.
+`wait_for_result` возвращает ответ, когда задача дошла до конечного статуса.
+Если раньше истёк аргумент `timeout`, бросается
+`reghelp_client.exceptions.TimeoutError`; задача при этом продолжает
+выполняться, её можно прочитать позже через `get_*_status`. Это исключение
+относится к самому ожиданию и не связано со статусом задачи `timeout`: он
+возвращается как любой другой конечный статус.
 
 ## Баланс
 
@@ -907,6 +927,17 @@ print(email_status.code)
 
 `EmailGetResponse` содержит `id`, `email`, `service`, `product`, `price`,
 `balance`. `EmailStatusResponse` добавляет к статусу задачи `email` и `code`.
+
+Если код не пришёл вовремя, задача заканчивается с `message == "TIMEOUT"` и
+статусом `timeout` или `error`. Оба статуса конечные, `code` остаётся пустым,
+поэтому перед чтением кода проверяйте `done`:
+
+```python
+if email_status.status == TaskStatus.DONE:
+    print(email_status.code)
+else:  # TaskStatus.ERROR или TaskStatus.TIMEOUT
+    print("кода нет:", email_status.message)
+```
 
 ## Play Integrity
 
